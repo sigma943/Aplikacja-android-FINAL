@@ -1,58 +1,7 @@
-
-
-import pksSchoolCalendar from '@/public/data/mpk-service-calendar.json';
-
 import {warsawDateIso, warsawTimeMs} from '../transit-time';
-
-import {mpkServicesOnDate} from '../mpk-departures';
-
 import {requestEinfoJson} from '../transport/http';
-
-function isJourneyRunning(legends: string[], dateIso: string) {
-  if (!legends || legends.length === 0) return true;
-  const normalizedLegends = legends.map((legend) =>
-    String(legend || '')
-      .trim()
-      .replace('6Ĺ›', '6ś'),
-  );
-  const dt = new Date(dateIso);
-  const day = dt.getUTCDay();
-  const month = dt.getUTCMonth() + 1;
-  const date = dt.getUTCDate();
-  const services = mpkServicesOnDate(pksSchoolCalendar, dateIso);
-  if(normalizedLegends.includes('l') && month===12 && date===31) return false;
-  const isHoliday = services.includes('4') ||
-    (month === 1 && date === 1) || (month === 1 && date === 6) ||
-    (month === 5 && date === 1) || (month === 5 && date === 3) ||
-    (month === 8 && date === 15) || (month === 11 && date === 1) ||
-    (month === 11 && date === 11) || (month === 12 && date === 25) ||
-    (month === 12 && date === 26);
-  const isSundayOrHoliday = day === 0 || isHoliday;
-  const isWeekendOrHoliday = day === 0 || day === 6 || isHoliday;
-  const effectiveLegends = normalizedLegends.map((legend) =>
-    legend.startsWith('6') && legend !== '6' && legend !== '6/7' ? '6\u015b' : legend,
-  );
-  const saturdaySchool = '6\u015b';
-  const effectiveBaseLegends = ['D', '(D)', 'S', 'E', 'C', '+', saturdaySchool, '6', '7', '1-4', '2-5', '5', '5/6', '6/7'];
-  if (!effectiveLegends.some((legend) => effectiveBaseLegends.includes(legend))) return true;
-
-  let effectiveRuns = false;
-  for (const legend of effectiveLegends) {
-    if ((legend === 'D' || legend === '(D)') && !isWeekendOrHoliday) effectiveRuns = true;
-    if (legend === 'S' && !isWeekendOrHoliday && (services.length ? services.includes('2') : true)) effectiveRuns = true;
-    if (legend === 'E' && !isSundayOrHoliday) effectiveRuns = true;
-    if (legend === 'C' && isWeekendOrHoliday) effectiveRuns = true;
-    if (legend === saturdaySchool && day === 6 && !isHoliday) effectiveRuns = true;
-    if (legend === '6' && day === 6) effectiveRuns = true;
-    if ((legend === '+' || legend === '7') && isSundayOrHoliday) effectiveRuns = true;
-    if (legend === '5' && day === 5 && !isHoliday) effectiveRuns = true;
-    if (legend === '1-4' && day >= 1 && day <= 4 && !isHoliday) effectiveRuns = true;
-    if (legend === '2-5' && day >= 2 && day <= 5 && !isHoliday) effectiveRuns = true;
-    if (legend === '5/6' && day === 5) effectiveRuns = true;
-    if (legend === '6/7' && day === 6) effectiveRuns = true;
-  }
-  return effectiveRuns;
-}
+import {lineSuspended} from '../service-day';
+import {isJourneyRunning} from './pks-service';
 
 function processTimetable(ttData: any, dayIso: string, codeToCompare: string) {
   if (!ttData?.items) return [];
@@ -60,6 +9,7 @@ function processTimetable(ttData: any, dayIso: string, codeToCompare: string) {
   const normalizedCode = String(codeToCompare || '').trim();
   const normalizedCodeNumber = parseInt(normalizedCode, 10);
   ttData.items.forEach((item: any) => {
+    if (lineSuspended('pks', String(item.line_name), dayIso)) return;
     item.journeys?.forEach((journey: any) => {
       const journeyCode = String(journey.stop_point_code || '').trim();
       const journeyCodeNumber = parseInt(journeyCode, 10);
@@ -129,7 +79,11 @@ export async function fetchDeparturesClient(stopId: string, areaId?: string, cod
   }
   return {journeys: journeys.filter((journey: any) => {
     const ms = Date.parse(journey.timetable_time);
-    return Number.isFinite(ms) && (dateIso ? warsawDateIso(0,new Date(ms)) === dateIso : ms >= Date.now()-900_000 && ms <= Date.now()+86400_000);
+    if (!Number.isFinite(ms)) return false;
+    const day = warsawDateIso(0, new Date(ms));
+    if (lineSuspended('pks', String(journey.line_name), day)) return false;
+    if (journey.provider_id === 'pks' && Array.isArray(journey.legends) && !isJourneyRunning(journey.legends, day)) return false;
+    return (dateIso ? day === dateIso : ms >= Date.now()-900_000 && ms <= Date.now()+86400_000);
   }).sort((a: any,b: any) => Date.parse(a.timetable_time)-Date.parse(b.timetable_time)),
   warning: failedTables || (hasTimetable && board.status === 'rejected') ? 'PKS: część danych niedostępna; pokazano dostępny rozkład.' : undefined};
 }

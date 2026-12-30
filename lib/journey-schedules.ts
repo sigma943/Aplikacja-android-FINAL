@@ -1,7 +1,7 @@
 import {gunzipSync,strFromU8} from 'fflate';
 import type {Stop} from '@/Panel/src/types';
 import type {JourneyOptions} from './journey-planner';
-import {feedConnections,scanJourneys,type TimetableFeed,type Connection} from './journey-timetable';
+import {timetableForDate,feedConnections,scanJourneys,type TimetableFeed,type Connection} from './journey-timetable';
 export type TimetableSearch={from:Stop;to:Stop;catalog:Stop[];date:string;options:JourneyOptions;extra?:Connection[];warnings?:string[]};
 const feeds=new Map<string,Promise<TimetableFeed>>();
 export async function executeTimetableSearch(input:TimetableSearch,progress:(n:number,total:number)=>void=()=>{}){
@@ -15,8 +15,8 @@ export async function executeTimetableSearch(input:TimetableSearch,progress:(n:n
     const feed=JSON.parse(strFromU8(bytes[0]===31&&bytes[1]===139?gunzipSync(bytes):bytes)) as TimetableFeed;
     if(feed.version!==1||feed.provider!==provider||!feed.trips?.length)throw Error('Nieprawidłowy rozkład');return feed;
    })().catch(error=>{feeds.delete(provider);throw error;}));
-   const feed=await feeds.get(provider)!,day=input.date.replaceAll('-','');
-   if(day<feed.validFrom||day>feed.validUntil){warnings.push(`${provider==='mpk'?'MPK':'PKS'}: rozkład nie obejmuje wybranej daty. Wybierz wcześniejszy termin lub zaktualizuj dane aplikacji.`);failed++;return;}
+   const feed=await feeds.get(provider)!;
+   if(!timetableForDate(feed,input.date)){warnings.push(`${provider==='mpk'?'MPK':'PKS'}: rozkład nie obejmuje wybranej daty. Wybierz wcześniejszy termin lub zaktualizuj dane aplikacji.`);failed++;return;}
    connections.push(...feedConnections(feed,input.catalog,input.date,input.options));
   }catch{failed++;warnings.push(`${provider==='mpk'?'MPK':'PKS'}: nie udało się wczytać pełnego rozkładu. Spróbuj ponownie.`);}
   finally{progress(++loaded,providers.length);}

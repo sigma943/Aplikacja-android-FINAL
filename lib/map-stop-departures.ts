@@ -15,10 +15,11 @@ export function mapStopDepartureRows(rows:Departure[],vehicles:Vehicle[],now:num
   }).sort((a,b)=>(a.realAtMs??a.plannedAtMs??0)-(b.realAtMs??b.plannedAtMs??0)).slice(0,40).map(row=>{
     const time=row.realAtMs??row.plannedAtMs!;
     todayDate??=warsawDateIso(0,new Date(now));
-    const today=warsawDateIso(0,new Date(time))===todayDate;
+    const dateIso=warsawDateIso(0,new Date(time));
+    const today=dateIso===todayDate;
     return {id:`${row.carrier?.id}:${row.id}`,line:row.line,direction:row.direction,carrierName:row.carrier?.name,
       color:row.carrier?.id==='mpk'?'#ff7a00':row.carrier?.id==='marcel'?'#68c44a':'#14b8a6',
       time:today?departureCountdown(row,now):row.time,
-      day:today?'':dayFormatter.format(time),delayMinutes:row.delayMins??0};
+      dateIso,day:today?'':dayFormatter.format(time),delayMinutes:row.delayMins??0};
   });
 }

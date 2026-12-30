@@ -1,3 +1,4 @@
+import {refreshAndroidTimetables} from './refresh-android-timetables.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -58,3 +59,5 @@ if (!fs.existsSync(path.join(outDir, 'index.html'))) {
 execFileSync(process.execPath, ['scripts/build-platform-index.cjs'], {stdio:'inherit'});
 
 execFileSync(process.execPath, ['scripts/optimize-provider-png.cjs'], {stdio:'inherit'});
+
+await refreshAndroidTimetables(path.join(outDir,'data'));

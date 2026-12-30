@@ -1,3 +1,4 @@
+import {checkSpecialPksJourneys} from './providers/pks-journey-check';
 import {LOCATION_ID} from './journey-places';
 import {journeyWalkingRoute} from './journey-walking';
 import type {Stop} from '@/Panel/src/types';
@@ -38,6 +39,11 @@ export async function searchConnections(from:Stop,to:Stop,catalog:Stop[],date:st
  }
  const walking=from.id===LOCATION_ID?journeyWalkingRoute(from,to).catch(()=>null):Promise.resolve(null);
  const result=await runTimetableSearch({from,to,catalog,date,options,extra,warnings},signal,progress);
+ if(options.providers.includes('pks')){
+  const checked=await checkSpecialPksJourneys(result.journeys,signal);
+  result.journeys=checked.journeys;
+  if(checked.uncertain)result.warnings.push('PKS: nie udało się potwierdzić wszystkich kursów w rozkładzie specjalnym. Sprawdź odjazd na tablicy przewoźnika.');
+ }
  const estimatedWalking=result.journeys.some(j=>j.legs.every(l=>l.walking!==undefined));
  const foot=await (from.id===LOCATION_ID?walking:estimatedWalking?journeyWalkingRoute(from,to).catch(()=>null):Promise.resolve(null));signal.throwIfAborted();
  if(foot){result.journeys=result.journeys.filter(j=>!j.legs.every(l=>l.walking!==undefined));}
