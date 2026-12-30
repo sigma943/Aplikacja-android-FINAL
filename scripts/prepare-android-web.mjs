@@ -1,3 +1,4 @@
+import {refreshAndroidTimetables} from './refresh-android-timetables.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -56,6 +57,7 @@ if (!fs.existsSync(path.join(outDir, 'index.html'))) {
   throw new Error('Failed to assemble Android web assets: out/index.html is missing.');
 }
 
+await refreshAndroidTimetables(path.join(outDir,'data','journeys'));
 prepareAndroidJourneyAssets(outDir);
 
 execFileSync(process.execPath, ['scripts/build-platform-index.cjs'], {stdio:'inherit'});

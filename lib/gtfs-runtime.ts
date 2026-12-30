@@ -34,27 +34,46 @@ function watch(){
  observeAppActivity(active=>{if(active)onResume();});window.addEventListener('online',()=>{if(isAppVisible())void refresh(true);});
  window.setInterval(onResume,TTL);
 }
-function peek(){return saved?.feed??null;}
-async function load():Promise<PksGtfsFeed|null>{
+// A cached feed and the two APK editions may use different service/trip IDs.
+// Prefer the accepted live snapshot only within its actual period of validity.
+let bundled:PksGtfsFeed|null=null, upcoming:PksGtfsFeed|null=null;
+let reading:Promise<void>|undefined, readingNext:Promise<void>|undefined;
+async function asset(suffixes:string[]){
+ for(const suffix of suffixes)try{
+  const response=await fetch('/data/journeys/'+config.provider+suffix,{cache:'force-cache',signal:AbortSignal.timeout(12000)});
+  if(!response.ok)continue;
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  return validate(JSON.parse(strFromU8(bytes[0]===31&&bytes[1]===139?gunzipSync(bytes):bytes)));
+ }catch{/* try the other packaged representation */}
+ return null;
+}
+function edition(date:string){
+ return [saved?.feed,bundled,upcoming].find(feed=>feed&&pksGtfsCovers(feed,date))??null;
+}
+function peek(){return edition(warsawDateIso())??saved?.feed??null;}
+function readBundled(){
+ return reading??=asset(['.json','.json.gz']).then(feed=>{bundled=feed;});
+}
+async function load(date=warsawDateIso()):Promise<PksGtfsFeed|null>{
  watch();
  if(!saved){
   if(!loading)loading=(async()=>{
    const cached=await storage(store=>store.get(config.provider));
    if(cached&&!saved){try{saved={...cached,feed:validate(cached.feed)};}catch{/* keep the packaged fallback */}}
    if(!saved){
-    for(const suffix of ['.json','.json.gz']){try{
-     const response=await fetch('/data/journeys/'+config.provider+suffix,{cache:'force-cache',signal:AbortSignal.timeout(12000)});
-     if(!response.ok)continue;const bytes=new Uint8Array(await response.arrayBuffer());
-     const feed=validate(JSON.parse(strFromU8(bytes[0]===31&&bytes[1]===139?gunzipSync(bytes):bytes)));
-     if(!saved)saved={feed,checkedAt:0};break;
-    }catch{/* try the other packaged representation */}}
+    await readBundled();
+    if(!saved&&bundled)saved={feed:bundled,checkedAt:0};
    }
    return saved?.feed??null;
   })().finally(()=>{loading=null;});
   await loading;
  }
- // First paint uses the last good snapshot; downloading never hides the list.
- void refresh();return saved?.feed??null;
+ void refresh();
+ if(!edition(date))await readBundled();
+ if(!edition(date)&&(!bundled||date.replaceAll('-','')>bundled.validUntil)){
+  await (readingNext??=asset(['.next.json']).then(feed=>{upcoming=feed;}));
+ }
+ return edition(date)??saved?.feed??null;
 }
 async function refresh(force=false):Promise<PksGtfsFeed|null>{
  if(loading)await loading;

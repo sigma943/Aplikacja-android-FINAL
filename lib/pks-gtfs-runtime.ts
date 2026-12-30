@@ -8,10 +8,10 @@ const runtime=createGtfsRuntime({provider:'pks',url:PKS_GTFS_URL,proxy:'/api/pks
 export const loadPksGtfs=runtime.load,refreshPksGtfs=runtime.refresh,peekPksGtfs=runtime.peek,pksGtfsUpdateStatus=runtime.status;
 let index:ReturnType<typeof indexPksGtfs>|null=null,indexFeed:PksGtfsFeed|null=null,base:StopsMap=bundledStops.stops;
 let linesIndex:ReturnType<typeof indexPksGtfs>|null=null,linesResult:Record<string,string[]>|null=null;
-export function pksGtfsIndex(stops?:StopsMap){
+export function pksGtfsIndex(stops?:StopsMap,edition?:PksGtfsFeed){
  if(stops&&stops!==base){base=stops;index=null;}
- const feed=runtime.peek();
- if(!feed||!pksGtfsCovers(feed,warsawDateIso()))return null;
+ const feed=edition??runtime.peek();
+ if(!feed||(!edition&&!pksGtfsCovers(feed,warsawDateIso())))return null;
  if(!index||indexFeed!==feed){index=indexPksGtfs(feed,base);indexFeed=feed;}
  return index;
 }

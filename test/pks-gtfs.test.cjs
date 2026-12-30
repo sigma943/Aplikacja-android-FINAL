@@ -115,3 +115,32 @@ test('the catalog resolves other expanded abbreviations and groups identical GTF
   assert.equal(rows.length,ids.reduce((count,id)=>count+api.pksGtfsDepartures(feed,[id],'2026-11-06').length,0));
  }
 });
+
+test('Christmas, New Year’s Eve and operator exceptions agree on the PKS board and in the planner',async()=>{
+ const data=JSON.parse(gunzipSync(fs.readFileSync('public/data/journeys/pks.json.gz')));
+ const {serviceRuns}=load('lib/journey-timetable.ts');
+ for(const [date,expected] of [['2026-12-24','NS'],['2026-12-25','NS'],['2026-12-26','NS'],['2026-12-31','PS']]){
+  for(const id of ['PS','SS','NS']){
+   assert.equal(api.pksGtfsServiceRuns(data,id,date),id===expected);
+   assert.equal(serviceRuns(data,id,date),id===expected);
+  }
+ }
+ data.exceptions['20261231']={PS:2,special:1};
+ assert.ok(api.pksGtfsServiceRuns(data,'special','2026-12-31'));
+ assert.equal(api.pksGtfsServiceRuns(data,'PS','2026-12-31'),false);
+});
+test('a Sylvester exclusion cannot reappear in the primary GTFS board, new trips and replacements remain',async()=>{
+ const oldWindow=global.window;global.window={};
+ try{
+  const feed=api.parsePksGtfs(fixture(1));
+  const table={items:[
+   {line_name:'108',journeys:[{stop_point_code:'1',time:'09:00',legends:['D','l']}]},
+   {line_name:'109',journeys:[{stop_point_code:'1',time:'10:25',legends:['S']},{stop_point_code:'1',time:'10:25',legends:['(D)']}]}
+  ]};
+  const client=load('lib/providers/pks-departures.ts',{'../pks-gtfs-runtime':{loadPksGtfs:async()=>feed,pksGtfsIndex:()=>({byStop:{a:['777']}})},'../transport/http':{requestEinfoJson:async path=>path.startsWith('stop-point-timetable')?table:{journeys:[]}}});
+  const rows=await client.fetchDeparturesClient('a','area','01','2026-12-31');
+  assert.deepEqual(rows.journeys.map(r=>r.line_name),['109']);
+  const normal=await client.fetchDeparturesClient('a','area','01','2026-12-30');
+  assert.deepEqual(normal.journeys.map(r=>r.line_name),['108','109']);
+ }finally{if(oldWindow===undefined)delete global.window;else global.window=oldWindow;}
+});

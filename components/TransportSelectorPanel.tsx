@@ -1,7 +1,10 @@
 'use client';
 
 import {useJourneyReducedMotion} from '@/lib/journey-motion';
-import {useRef} from 'react';
+import {useRef,useState} from 'react';
+import {warsawDateIso} from '../lib/transit-time';
+import {useForegroundRefresh} from '../lib/use-foreground-refresh';
+import ServiceDayBadge from './ServiceDayBadge';
 import {useDialogFocus} from '@/lib/use-dialog-focus';
 
 import { AnimatePresence, motion } from 'motion/react';
@@ -114,6 +117,8 @@ export default function TransportSelectorPanel({
   transparentUI = false,
 }: TransportSelectorPanelProps) {
   const reduced=useJourneyReducedMotion();
+  const [today,setToday] = useState(()=>warsawDateIso());
+  useForegroundRefresh('carrier-day',async()=>setToday(warsawDateIso()),30_000,open,40,false);
   const dialog=useRef<HTMLDivElement>(null);
   useDialogFocus(dialog,open,onClose);
   const selectedSet = new Set(selectedIds);
@@ -180,6 +185,7 @@ export default function TransportSelectorPanel({
                       </span>
                       <span className={`mt-2 min-h-7 text-[12px] font-semibold leading-tight sm:min-h-5 sm:text-sm ${theme.section}`}>{name}</span>
                       <span className={`mt-1.5 text-[10px] sm:text-xs ${selected ? 'ui-accent-text' : theme.sub}`}>{selected ? 'Na mapie' : 'Ukryty'}</span>
+                      <ServiceDayBadge date={today} provider={option.id}/>
                     </motion.button>
                   );
                 })}

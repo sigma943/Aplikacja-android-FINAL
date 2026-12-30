@@ -1,64 +1,14 @@
-
-
-import pksSchoolCalendar from '@/public/data/mpk-service-calendar.json';
-
+import {lineSuspended} from '../service-day';
+import {isJourneyRunning} from './pks-service';
 import {warsawDateIso, warsawTimeMs} from '../transit-time';
-
-import {mpkServicesOnDate} from '../mpk-departures';
-
 import {requestEinfoJson} from '../transport/http';
 import {pksPhysicalPlatform} from '../pks-terminal-timetable';
 import {loadPksGtfs,pksGtfsIndex} from '../pks-gtfs-runtime';
 import {pksGtfsCovers,pksGtfsDepartures,pksGtfsTerminalStopIds} from '../pks-gtfs';
 import {mergePksDirectionLabels} from '../pks-direction-labels';
 
-function isJourneyRunning(legends: string[], dateIso: string) {
-  if (!legends || legends.length === 0) return true;
-  const normalizedLegends = legends.map((legend) =>
-    String(legend || '')
-      .trim()
-      .replace('6Ĺ›', '6ś'),
-  );
-  const dt = new Date(dateIso);
-  const day = dt.getUTCDay();
-  const month = dt.getUTCMonth() + 1;
-  const date = dt.getUTCDate();
-  const services = mpkServicesOnDate(pksSchoolCalendar, dateIso);
-  if(normalizedLegends.includes('l') && month===12 && date===31) return false;
-  const isHoliday = services.includes('4') ||
-    (month === 1 && date === 1) || (month === 1 && date === 6) ||
-    (month === 5 && date === 1) || (month === 5 && date === 3) ||
-    (month === 8 && date === 15) || (month === 11 && date === 1) ||
-    (month === 11 && date === 11) || (month === 12 && date === 25) ||
-    (month === 12 && date === 26);
-  const isSundayOrHoliday = day === 0 || isHoliday;
-  const isWeekendOrHoliday = day === 0 || day === 6 || isHoliday;
-  const effectiveLegends = normalizedLegends.map((legend) =>
-    legend.startsWith('6') && legend !== '6' && legend !== '6/7' ? '6\u015b' : legend,
-  );
-  const saturdaySchool = '6\u015b';
-  const effectiveBaseLegends = ['D', '(D)', 'S', 'E', 'C', '+', saturdaySchool, '6', '7', '1-4', '2-5', '5', '5/6', '6/7'];
-  if (!effectiveLegends.some((legend) => effectiveBaseLegends.includes(legend))) return true;
-
-  let effectiveRuns = false;
-  for (const legend of effectiveLegends) {
-    if ((legend === 'D' || legend === '(D)') && !isWeekendOrHoliday) effectiveRuns = true;
-    if (legend === 'S' && !isWeekendOrHoliday && (services.length ? services.includes('2') : true)) effectiveRuns = true;
-    if (legend === 'E' && !isSundayOrHoliday) effectiveRuns = true;
-    if (legend === 'C' && isWeekendOrHoliday) effectiveRuns = true;
-    if (legend === saturdaySchool && day === 6 && !isHoliday) effectiveRuns = true;
-    if (legend === '6' && day === 6) effectiveRuns = true;
-    if ((legend === '+' || legend === '7') && isSundayOrHoliday) effectiveRuns = true;
-    if (legend === '5' && day === 5 && !isHoliday) effectiveRuns = true;
-    if (legend === '1-4' && day >= 1 && day <= 4 && !isHoliday) effectiveRuns = true;
-    if (legend === '2-5' && day >= 2 && day <= 5 && !isHoliday) effectiveRuns = true;
-    if (legend === '5/6' && day === 5) effectiveRuns = true;
-    if (legend === '6/7' && day === 6) effectiveRuns = true;
-  }
-  return effectiveRuns;
-}
-
-function processTimetable(ttData: any, dayIso: string, codeToCompare: string,areaId?:string) {
+const departureKey = (row:Record<string,any>) => row.line_name+':'+Date.parse(row.timetable_time);
+function processTimetable(ttData: any, dayIso: string, codeToCompare: string,areaId?:string,excluded?:Set<string>) {
   if (!ttData?.items) return [];
   const mapped: any[] = [];
   const normalizedCode = String(codeToCompare || '').trim();
@@ -73,11 +23,16 @@ function processTimetable(ttData: any, dayIso: string, codeToCompare: string,are
           !Number.isNaN(normalizedCodeNumber) &&
           journeyCodeNumber === normalizedCodeNumber);
 
-      if (isMatch && isJourneyRunning(journey.legends || [], dayIso)) {
-        if (!Number.isFinite(warsawTimeMs(dayIso, journey.time))) return;
+      if (isMatch) {
+        const time = warsawTimeMs(dayIso,journey.time);
+        if (!Number.isFinite(time)) return;
+        if (lineSuspended('pks',String(item.line_name),dayIso) || !isJourneyRunning(journey.legends || [],dayIso)) {
+          excluded?.add(item.line_name+':'+time);
+          return;
+        }
         mapped.push({
           journey_id: journey.journey_id,
-          timetable_time: new Date(warsawTimeMs(dayIso, journey.time)).toISOString(),
+          timetable_time: new Date(time).toISOString(),
           past: false,
           deviation: null,
           legends: journey.legends,
@@ -89,6 +44,8 @@ function processTimetable(ttData: any, dayIso: string, codeToCompare: string,are
       }
     });
   });
+  // Two variants can share one minute. A valid alternative always wins.
+  if (excluded) for (const row of mapped) excluded.delete(departureKey(row));
   return mapped;
 }
 
@@ -106,7 +63,7 @@ export function fetchPksTimetableClient(areaId: string, day: string) {
   return promise;
 }
 
-async function fetchLegacyDepartures(stopId: string, areaId?: string, code?: string, dateIso?: string) {
+async function fetchLegacyDepartures(stopId: string, areaId?: string, code?: string, dateIso?: string, excluded=new Set<string>()) {
   const today = warsawDateIso();
   const days = dateIso ? [dateIso] : [today, warsawDateIso(1)];
   const boardId=areaId==='1937'&&code==='4'?'3731':areaId==='1937'&&code==='10'?'3744':stopId;
@@ -126,7 +83,14 @@ async function fetchLegacyDepartures(stopId: string, areaId?: string, code?: str
     const ms = match ? warsawTimeMs(match[1], match[2]) : Date.parse(raw);
     return {...journey, provider_id:'pks', timetable_time: Number.isFinite(ms) ? new Date(ms).toISOString() : ''};
   }) : [];
-  const scheduled = tables.flatMap((result,index) => result.status === 'fulfilled' ? processTimetable(result.value, days[index], code!,areaId) : []);
+  const scheduled = tables.flatMap((result,index) => result.status === 'fulfilled' ? processTimetable(result.value, days[index], code!,areaId,excluded) : []);
+  live=live.filter((row:any)=>{
+    const ms=Date.parse(row.timetable_time);
+    if(!Number.isFinite(ms)||excluded.has(departureKey(row)))return false;
+    const day=warsawDateIso(0,new Date(ms));
+    return !lineSuspended('pks',String(row.line_name),day) &&
+      (!Array.isArray(row.legends)||isJourneyRunning(row.legends,day));
+  });
   // A technical infoboard can contain several physical bays. Keep live delays
   // only for courses present in this bay's corrected, date-filtered timetable.
   if(areaId==='1937'&&hasTimetable){
@@ -156,17 +120,19 @@ async function fetchLegacyDepartures(stopId: string, areaId?: string, code?: str
 
 export async function fetchDeparturesClient(stopId:string,areaId?:string,code?:string,dateIso?:string){
  if(typeof window==='undefined')return fetchLegacyDepartures(stopId,areaId,code,dateIso);
- const feed=await loadPksGtfs(),days=dateIso?[dateIso]:[warsawDateIso(),warsawDateIso(1)];
+ const feed=await loadPksGtfs(dateIso),days=dateIso?[dateIso]:[warsawDateIso(),warsawDateIso(1)];
  if(!feed||!days.every(day=>pksGtfsCovers(feed,day)))return fetchLegacyDepartures(stopId,areaId,code,dateIso);
- const index=pksGtfsIndex();
+ const index=pksGtfsIndex(undefined,feed);
  const canonical=stopId.startsWith('gtfs:')?index?.canonicalByGtfsId?.get(stopId.slice(5)):undefined;
  let ids=index?.byStop[canonical||stopId];
  if(!ids&&stopId.startsWith('gtfs:')&&feed.stops[stopId.slice(5)])ids=[stopId.slice(5)];
  ids??=pksGtfsTerminalStopIds(feed,areaId,code)??undefined;
  if(!ids)return stopId.startsWith('gtfs:')?{journeys:[],warning:undefined}:fetchLegacyDepartures(stopId,areaId,code,dateIso);
- const legacy=stopId.startsWith('gtfs:')&&areaId!=='1937'?null:await fetchLegacyDepartures(stopId,areaId,code,dateIso).catch(()=>null);
+ const excluded=new Set<string>();
+ const legacy=stopId.startsWith('gtfs:')&&areaId!=='1937'?null:await fetchLegacyDepartures(stopId,areaId,code,dateIso,excluded).catch(()=>null);
  const managed=new Set(feed.managedLines||feed.trips.map(t=>t[1]));
- const scheduled=days.flatMap(day=>pksGtfsDepartures(feed,ids,day));
+ const scheduled=days.flatMap(day=>pksGtfsDepartures(feed,ids,day))
+  .filter(row=>!excluded.has(departureKey(row)));
  const rows=mergePksDirectionLabels(scheduled,legacy?.journeys||[]);
  rows.push(...(legacy?.journeys||[]).filter((row:any)=>!managed.has(String(row.line_name))));
  return {journeys:rows.filter(row=>dateIso||Date.parse(row.timetable_time)>=Date.now()-900_000&&Date.parse(row.timetable_time)<=Date.now()+86400_000).sort((a,b)=>Date.parse(a.timetable_time)-Date.parse(b.timetable_time)),warning:undefined};

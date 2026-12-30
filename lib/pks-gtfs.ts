@@ -1,3 +1,5 @@
+import {serviceRuns} from './gtfs-service';
+import {lineSuspended} from './service-day';
 import {unzipSync,strFromU8} from 'fflate';
 import type {TimetableFeed} from './journey-timetable';
 import {normalizeJourneyFeed} from './journey-feed-validation';
@@ -65,11 +67,7 @@ export function pksGtfsTerminalStopIds(feed:PksGtfsFeed,areaId?:string,code?:str
  if(areaId!=='1937'||!code)return null;
  return Object.entries(feed.stops).filter(([,point])=>rzeszowTerminalPlatform(point.name)===String(Number(code))).map(([id])=>id);
 }
-export function pksGtfsServiceRuns(feed:PksGtfsFeed,id:string,date:string){
- const day=date.replaceAll('-',''),exception=feed.exceptions[day]?.[id];if(exception)return exception===1;
- const c=feed.calendars[id],weekday=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7;
- return Boolean(c&&c.start<=day&&day<=c.end&&c.days[weekday]==='1');
-}
+export {serviceRuns as pksGtfsServiceRuns};
 const code=(name:string)=>/(?:\s|^)(\d+[A-Za-z]?)\s*(?:nż\.?)?$/i.exec(name.trim())?.[1]||'';
 const codeKey=(value:string)=>value.replace(/^0+(?=\d)/,'').toLowerCase();
 const stopName=(point:StopsMap[string])=>point.code&&codeKey(code(point.n))!==codeKey(point.code)?point.n.trim()+' '+point.code:point.n;
@@ -153,8 +151,10 @@ export function indexPksGtfs(feed:PksGtfsFeed,base:StopsMap){
 export function pksGtfsDepartures(feed:PksGtfsFeed,ids:string[],date:string){
  const selected=new Set(ids),rows:Array<Record<string,any>>=[];
  if(!pksGtfsCovers(feed,date))return rows;
+ const active=new Map<string,boolean>();
  for(const [trip,line,service,start,patternId] of feed.trips){
-  if(!pksGtfsServiceRuns(feed,service,date))continue;
+  if(!active.has(service))active.set(service,serviceRuns(feed,service,date));
+  if(!active.get(service)||lineSuspended('pks',line,date))continue;
   const pattern=feed.patterns[patternId];
   for(const call of pattern){
    if(!selected.has(call[0])||call[3]===1||call===pattern.at(-1))continue;

@@ -1,3 +1,4 @@
+import {lineSuspended} from './service-day';
 import {createGtfsRuntime} from './gtfs-runtime';
 import {MPK_GTFS_URL,pksGtfsCovers,pksGtfsServiceRuns,type PksGtfsFeed} from './pks-gtfs';
 import {warsawDateIso} from './transit-time';
@@ -22,7 +23,7 @@ export function mpkGtfsStopSchedule(feed:PksGtfsFeed,stopId:string,date:string):
   const pattern=patterns.get(patternId);
   if(!pattern||!isMpkPassengerLine(line))continue;
   if(!active.has(service))active.set(service,pksGtfsServiceRuns(feed,service,date));
-  if(!active.get(service))continue;
+  if(!active.get(service)||lineSuspended('mpk',line,date))continue;
   const destination=feed.stops[pattern.destination]?.name;
   for(const offset of pattern.offsets){
    const seconds=start+offset;

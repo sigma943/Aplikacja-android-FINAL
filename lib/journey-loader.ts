@@ -1,3 +1,4 @@
+import {checkSpecialPksJourneys} from './providers/pks-journey-check';
 import {isJourneyCoordinate} from './journey-places';
 import {resolveJourneyAccess} from './journey-access-walk';
 import {journeyWalkingRoute} from './journey-walking';
@@ -90,6 +91,11 @@ export async function searchConnections(from:Stop,to:Stop,catalog:Stop[],date:st
   catch{if(!signal.aborted)warnings.push('Dane o opóźnieniach są niedostępne. Pokazujemy godziny rozkładowe.');}
  })();
  const finish=async(result:JourneySearchResult)=>{
+ if(options.providers.includes('pks')){
+  const checked=await checkSpecialPksJourneys(result.journeys,signal);
+  result.journeys=checked.journeys;
+  if(checked.uncertain)result.warnings.push('PKS: nie udało się potwierdzić wszystkich kursów w rozkładzie specjalnym. Sprawdź odjazd na tablicy przewoźnika.');
+ }
  if(isJourneyCoordinate(from)){const access=await resolveJourneyAccess(result.journeys,options,signal);result.journeys=access.journeys;if(access.failed)result.warnings.push('Nie udało się wyznaczyć dojścia od Twojej lokalizacji. Otwórz mapę podróży, aby ponowić wczytywanie.');}
  const estimatedWalking=result.journeys.some(j=>j.legs.every(l=>l.walking!==undefined));
  const foot=await (coordinateJourney?walking:estimatedWalking?journeyWalkingRoute(from,to).catch(()=>null):Promise.resolve(null));signal.throwIfAborted();

@@ -1,3 +1,5 @@
+import {serviceRuns} from './gtfs-service';
+import {lineSuspended} from './service-day';
 import type {Stop} from '@/Panel/src/types';
 import {journeyWindow,stopDistance,type Journey,type JourneyLeg,type JourneyOptions} from './journey-planner';
 import {isRzeszowStation,matchesJourneyPlace} from './journey-places';
@@ -13,11 +15,7 @@ export type TimetableFeed={version:number;provider:string;validFrom:string;valid
 import type {Connection} from './journey-model';
 export type {Connection} from './journey-model';
 const carrier=(id:string)=>({id,name:id==='pks'?'PKS Rzeszów':id==='mpk'?'MPK Rzeszów':'Marcel',colorClass:''});
-export function serviceRuns(feed:TimetableFeed,id:string,date:string){
- const day=date.replaceAll('-',''),exception=feed.exceptions[day]?.[id];if(exception)return exception===1;
- const c=feed.calendars[id],weekday=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7;
- return Boolean(c&&typeof c.days==='string'&&c.start<=day&&c.end>=day&&c.days[weekday]==='1');
-}
+export {serviceRuns};
 export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,options:JourneyOptions,delayWindow=0):Connection[]{
  const provider=feed.provider,namespace=provider==='mpk'?'mpk_rzeszow':provider;
  const exact=new Map<string,Stop>();for(const stop of catalog)for(const id of String(stop.providerStopIds?.[namespace]||'').split(',').filter(Boolean)){
@@ -46,10 +44,13 @@ export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,op
  const connections:Connection[]=[];
  for(const delta of [-1,0,1]){
   const day=new Date(date+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+delta);const serviceDate=day.toISOString().slice(0,10);
+  const active=new Map<string,boolean>();
   const clockCache=new Map<number,number>();
   const clock=(seconds:number)=>{if(!clockCache.has(seconds))clockCache.set(seconds,warsawTimeMs(serviceDate,`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`));return clockCache.get(seconds)!;};
   for(const [id,line,service,start,patternId] of feed.trips){
-   if(!serviceRuns(feed,service,serviceDate))continue;const pattern=feed.patterns[patternId];if(!pattern)continue;
+   if(!active.has(service))active.set(service,serviceRuns(feed,service,serviceDate));
+   if(!active.get(service)||lineSuspended(provider,line,serviceDate))continue;
+   const pattern=feed.patterns[patternId];if(!pattern)continue;
    if(clock(start+pattern.at(-1)![1])<earliest||clock(start+pattern[0][2])>latest)continue;
    for(let i=1;i<pattern.length;i++){
     const a=pattern[i-1],b=pattern[i],from=mapped.get(a[0]),to=mapped.get(b[0]),departure=clock(start+a[2]),arrival=clock(start+b[1]);

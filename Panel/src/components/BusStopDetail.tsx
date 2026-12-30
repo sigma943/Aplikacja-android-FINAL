@@ -1,5 +1,6 @@
 import {useJourneyReducedMotion as useReducedMotion} from '@/lib/journey-motion';
 import {formatBusDelayMinutes} from '@/lib/bus-punctuality';
+import ServiceDayBadge from '../../../components/ServiceDayBadge';
 import {stopCatalogDisplayLabel} from '@/lib/mpk-stop-label';
 import ListExpansionButton from '@/components/ListExpansionButton';
 import {readBusCoordinates} from '../../../lib/bus-coordinates';
@@ -51,12 +52,12 @@ function getDynamicDays() {
     const key = i === 0 ? 'today' : i === 1 ? 'tomorrow' : weekdayKeys[futureDate.getUTCDay()];
 
     days.push({
-      label,
+      iso: futureDate.toISOString().slice(0,10), label,
       dayNum: String(futureDate.getUTCDate()),
       weekday: dayName,
       key,
       monthName: futureDate.toLocaleDateString('pl-PL', { day:'numeric', month: 'long',timeZone:'UTC' }).replace(/^\d+\s+/,''),
-      monthYear: futureDate.toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' })
+      monthYear: futureDate.toLocaleDateString('pl-PL', { month: 'long', year: 'numeric', timeZone: 'UTC' })
     });
   }
   return days;
@@ -81,7 +82,7 @@ export default function BusStopDetail({ stop, onBack, toggleFavorite, loadDepart
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const selectedDayIndex = Math.max(0,days.findIndex(d=>d.key===selectedDay));
-  const selectedDateKey = warsawDateIso(selectedDayIndex);
+  const selectedDateKey = days[selectedDayIndex].iso;
   const {departures: scheduledDepartures,warnings,isLoading} = useStopDepartures(stop,selectedDayIndex,selectedDateKey,loadDepartures,active);
   const departures = useMemo(() => stopDeparturesWithLiveVehicles(scheduledDepartures, vehicles,
     selectedDayIndex===0?stop:undefined)
@@ -245,7 +246,7 @@ export default function BusStopDetail({ stop, onBack, toggleFavorite, loadDepart
             <div className="flex justify-between items-center mb-2 px-1">
               <h3 className="text-slate-400 text-[10px] font-bold uppercase tracking-widest font-sans">Dzień odjazdu</h3>
               <span className="ui-accent-soft text-[10px] font-medium px-2 py-1 rounded-lg border capitalize">
-                {days.find(d => d.key === selectedDay)?.monthYear}
+                {days[selectedDayIndex].monthYear}
               </span>
             </div>
 
@@ -254,7 +255,7 @@ export default function BusStopDetail({ stop, onBack, toggleFavorite, loadDepart
               className="flex gap-1.5 overflow-x-auto no-scrollbar py-1 snap-x select-none pointer-events-auto px-0 lg:justify-center"
             >
               {days.map((day) => {
-                const isSelected = selectedDay === day.key;
+                const isSelected = day.iso === selectedDateKey;
                 return (
                   <button
                     key={day.key}
@@ -271,6 +272,7 @@ export default function BusStopDetail({ stop, onBack, toggleFavorite, loadDepart
                     <span className={`text-[16px] font-semibold ${isSelected ? (isDarkTheme ? 'text-white' : 'text-slate-900') : (isDarkTheme ? 'text-slate-300' : 'text-slate-700')}`}>
                       {day.dayNum}
                     </span>
+                    <ServiceDayBadge date={day.iso} compact/>
                   </button>
                 );
               })}
@@ -313,8 +315,9 @@ export default function BusStopDetail({ stop, onBack, toggleFavorite, loadDepart
              <div className="flex flex-col gap-2.5 mb-3 px-1">
                <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2">
                  <div data-scene-label className="text-xs font-medium text-slate-400">
-                   {days.find(d => d.key === selectedDay)?.weekday}, {days.find(d => d.key === selectedDay)?.dayNum} {days.find(d => d.key === selectedDay)?.monthName}
+                   {days[selectedDayIndex].weekday}, {days[selectedDayIndex].dayNum} {days[selectedDayIndex].monthName}
                  </div>
+                 <ServiceDayBadge date={selectedDateKey}/>
 
                </div>
              </div>

@@ -11,7 +11,7 @@ export type TimetableSearch={from:Stop;to:Stop;catalog:Stop[];date:string;option
 export async function prepareTimetableSearch(input:TimetableSearch,progress:(n:number,total:number)=>void=()=>{}):Promise<TimetableSearch>{
  if(input.feedData)return input;
  const providers=input.options.providers.filter(p=>p==='pks'||p==='mpk'),feedData:Record<string,TimetableFeed|null>={};let loaded=0;
- await Promise.all(providers.map(async provider=>{try{feedData[provider]=await loadJourneyFeed(provider);}catch(error){console.warn('Local journey asset failed',provider,error);feedData[provider]=null;}finally{progress(++loaded,providers.length);}}));
+ await Promise.all(providers.map(async provider=>{try{feedData[provider]=await loadJourneyFeed(provider,input.date);}catch(error){console.warn('Local journey asset failed',provider,error);feedData[provider]=null;}finally{progress(++loaded,providers.length);}}));
  return {...input,feedData};
 }
 async function compileTimetableConnections(input:TimetableSearch,progress:(n:number,total:number)=>void=()=>{}){
@@ -19,7 +19,7 @@ async function compileTimetableConnections(input:TimetableSearch,progress:(n:num
  const connections:Connection[]=[...(input.extra||[])];let loaded=0,failed=0;
  await Promise.all(providers.map(async provider=>{
   try{
-   const feed=input.feedData?input.feedData[provider]:await loadJourneyFeed(provider);
+   const feed=input.feedData?input.feedData[provider]:await loadJourneyFeed(provider,input.date);
    if(!feed)throw Error('Brak lokalnego rozkładu');
    warnings.push(...(feed.diagnostics||[]));
    const day=input.date.replaceAll('-','');
