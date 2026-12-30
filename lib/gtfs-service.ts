@@ -31,3 +31,16 @@ export function serviceRuns(feed: TimetableFeed, id: string, date: string) {
       Object.values(feed.calendars).some(c=>c.start==='20261224' && c.end==='20261227' && c.days==='1111111')) return false;
   return true;
 }
+
+// PKS Rzeszów, timetable effective 24 Dec 2026. The PW export omits the
+// individual "l" exclusions at https://pks.rzeszow.pl/komunikacja-miedzygminna-mks/108/
+// Match the complete journey by its first and last stop, not mutable GTFS IDs.
+const excluded108 = new Set([11*60+5,17*60+5,20*60+45,23*60+15]);
+export function excludedPksTrip(feed:TimetableFeed,date:string,line:string,start:number,patternId:number){
+ if(feed.provider!=='pks'||date!=='2026-12-31'||line!=='108'||!excluded108.has(start/60))return false;
+ const pattern=feed.patterns[patternId];
+ if(!pattern?.length)return false;
+ const origin=feed.stops[pattern[0][0]]?.name||'';
+ const destination=feed.stops[pattern[pattern.length-1][0]]?.name||'';
+ return /^Rzeszów\s+D\.?\s*A\.?(?:\s|$)/i.test(origin)&&/^Gwoźnica Górna(?:\s|$)/i.test(destination);
+}

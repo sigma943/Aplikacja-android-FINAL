@@ -144,3 +144,14 @@ test('a Sylvester exclusion cannot reappear in the primary GTFS board, new trips
   assert.deepEqual(normal.journeys.map(r=>r.line_name),['108','109']);
  }finally{if(oldWindow===undefined)delete global.window;else global.window=oldWindow;}
 });
+
+test('108 from Rzeszów D.A. skips four l runs on 31 December at every stop only',()=>{
+ const f={provider:'pks',version:1,validFrom:'20261230',validUntil:'20261231',calendars:{},exceptions:{20261230:{PW:1},20261231:{PW:1}},
+  stops:{a:{name:'Rzeszów D.A. 5'},b:{name:'Babica'},c:{name:'Gwoźnica Górna 24'}},
+  patterns:[[['a',0,0,0,0],['b',600,600,0,0],['c',3600,3600,0,0]]],
+  trips:[665,725,1025,1245,1395].map(t=>[String(t),'108','PW',t*60,0])};
+ for(const stop of ['a','b']){
+  assert.equal(api.pksGtfsDepartures(f,[stop],'2026-12-30').length,5);
+  assert.deepEqual(api.pksGtfsDepartures(f,[stop],'2026-12-31').map(r=>r.trip_id),['725']);
+ }
+});

@@ -1,4 +1,4 @@
-import {serviceRuns} from './gtfs-service';
+import {serviceRuns,excludedPksTrip} from './gtfs-service';
 import {lineSuspended} from './service-day';
 import {unzipSync,strFromU8} from 'fflate';
 import type {TimetableFeed} from './journey-timetable';
@@ -154,7 +154,7 @@ export function pksGtfsDepartures(feed:PksGtfsFeed,ids:string[],date:string){
  const active=new Map<string,boolean>();
  for(const [trip,line,service,start,patternId] of feed.trips){
   if(!active.has(service))active.set(service,serviceRuns(feed,service,date));
-  if(!active.get(service)||lineSuspended('pks',line,date))continue;
+  if(!active.get(service)||excludedPksTrip(feed,date,line,start,patternId)||lineSuspended('pks',line,date))continue;
   const pattern=feed.patterns[patternId];
   for(const call of pattern){
    if(!selected.has(call[0])||call[3]===1||call===pattern.at(-1))continue;
