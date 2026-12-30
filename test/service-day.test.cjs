@@ -98,7 +98,18 @@ test('PKS combined codes and missing departure on a dated platform board',()=>{
   const api=load('lib/providers/pks-departures.ts',{'../pks-gtfs-runtime':{},'../transport/http':{}});
   const table={items:[{line_name:'108',journeys:['13:20','14:40'].map(time=>({time,stop_point_code:'5',legends:'D'}))}]};
   const {accepts}=api.pksDayFilter(table,day,'5','1937',new Set());
-  assert.equal(accepts('108',warsawTimeMs(day,'14:30')),false);
+  assert.ok(accepts('108',warsawTimeMs(day,'14:30')));
   assert.ok(accepts('108',warsawTimeMs(day,'14:40')));
   assert.ok(accepts('109',warsawTimeMs(day,'14:30')));
+});
+
+test('108 keeps the PW Jawornik replacement when only the school variant is returned',()=>{
+  const day='2026-12-31';
+  const feed={exceptions:{20261231:{PW:1}},trips:[['5893','108','PW']]};
+  const api=load('lib/providers/pks-departures.ts',{'../pks-gtfs-runtime':{peekPksGtfs:()=>feed},'../transport/http':{}});
+  const table={items:[{line_name:'108',journeys:[{time:'14:30',stop_point_code:'5',legends:'S(J)(k)'},{time:'11:05',stop_point_code:'5',legends:'Dl'}]}]};
+  const {accepts}=api.pksDayFilter(table,day,'5','1937',new Set());
+  assert.ok(accepts('108',warsawTimeMs(day,'14:30'),'5893'));
+  assert.equal(accepts('108',warsawTimeMs(day,'14:30'),'5853'),false);
+  assert.equal(accepts('108',warsawTimeMs(day,'11:05'),'5893'),false);
 });

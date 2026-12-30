@@ -8,7 +8,7 @@ import {fetchPksTimetableClient,pksDayFilter} from './pks-departures';
 // Check only boarding platforms in proposed journeys. An unavailable or ambiguous
 // platform is not evidence that a bus has been cancelled.
 export async function checkSpecialPksJourneys(journeys:Journey[],signal:AbortSignal) {
-  const boards = new Map<string,Promise<(line:string,time:number)=>boolean>>();
+  const boards = new Map<string,Promise<(line:string,time:number,trip?:string)=>boolean>>();
   let uncertain = false;
   async function allows(leg:JourneyLeg) {
     if (leg.provider !== 'pks') return true;
@@ -31,7 +31,7 @@ export async function checkSpecialPksJourneys(journeys:Journey[],signal:AbortSig
       },signal,4000));
     }
     try {
-      return (await boards.get(key)!)(leg.line,planned);
+      return (await boards.get(key)!)(leg.line,planned,leg.course?.split(':')[1]);
     } catch {
       signal.throwIfAborted();
       uncertain = true;
