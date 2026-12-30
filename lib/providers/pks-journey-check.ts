@@ -2,13 +2,13 @@ import type {Journey,JourneyLeg} from '../journey-planner';
 import {warsawDateIso} from '../transit-time';
 import {serviceDay} from '../service-day';
 import {withRequestDeadline} from '../request-deadline';
-import {fetchPksTimetableClient,processTimetable} from './pks-departures';
+import {fetchPksTimetableClient,pksDayFilter} from './pks-departures';
 
 // The three-group PKS GTFS does not contain individual exclusions (l, S, b...).
 // Check only boarding platforms in proposed journeys. An unavailable or ambiguous
 // platform is not evidence that a bus has been cancelled.
 export async function checkSpecialPksJourneys(journeys:Journey[],signal:AbortSignal) {
-  const boards = new Map<string,Promise<Set<string>>>();
+  const boards = new Map<string,Promise<(line:string,time:number)=>boolean>>();
   let uncertain = false;
   async function allows(leg:JourneyLeg) {
     if (leg.provider !== 'pks') return true;
@@ -27,12 +27,11 @@ export async function checkSpecialPksJourneys(journeys:Journey[],signal:AbortSig
       boards.set(key,withRequestDeadline(async () => {
         const table = await fetchPksTimetableClient(areaId,date);
         const excluded = new Set<string>();
-        processTimetable(table,date,code,areaId,excluded);
-        return excluded;
+        return pksDayFilter(table,date,code,areaId,excluded).accepts;
       },signal,4000));
     }
     try {
-      return !(await boards.get(key)!).has(leg.line+':'+planned);
+      return (await boards.get(key)!)(leg.line,planned);
     } catch {
       signal.throwIfAborted();
       uncertain = true;

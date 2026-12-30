@@ -87,3 +87,18 @@ test('MPK switches editions without replacing the still-active December timetabl
   assert.equal((await runtime.load('2027-01-01')).revision,'new');
   assert.equal((await runtime.load('2026-12-31')).validUntil,'20261231');
 });
+
+test('PKS combined codes and missing departure on a dated platform board',()=>{
+  const day='2026-12-31';
+  for(const code of ['Dl','(D)m','S(J)(k)','6śT','Dgl'])assert.equal(runs(code,day),false,code);
+  assert.ok(runs('(D)_JN',day));
+  assert.equal(runs('+g','2026-12-24'),false);
+  assert.equal(runs('6śh','2027-03-27'),false);
+  assert.equal(runs('De','2027-07-01'),false);
+  const api=load('lib/providers/pks-departures.ts',{'../pks-gtfs-runtime':{},'../transport/http':{}});
+  const table={items:[{line_name:'108',journeys:['13:20','14:40'].map(time=>({time,stop_point_code:'5',legends:'D'}))}]};
+  const {accepts}=api.pksDayFilter(table,day,'5','1937',new Set());
+  assert.equal(accepts('108',warsawTimeMs(day,'14:30')),false);
+  assert.ok(accepts('108',warsawTimeMs(day,'14:40')));
+  assert.ok(accepts('109',warsawTimeMs(day,'14:30')));
+});

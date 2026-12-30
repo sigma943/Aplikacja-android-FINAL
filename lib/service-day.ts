@@ -39,12 +39,13 @@ export function serviceDay(date: string) {
   const christmasStart = new Date(Date.UTC(year, 11, 22)).getUTCDay() === 1 ? '12-22' : '12-23';
   const june21 = new Date(Date.UTC(year, 5, 21));
   const lastSchoolDay = june21.getTime() + (5 - june21.getUTCDay() + 7) % 7 * 86400000;
+  const summerBreak = dt.getTime() > lastSchoolDay && md <= '08-31';
   const schoolBreak = md >= christmasStart || (easterOffset >= -3 && easterOffset <= 2) ||
-    (dt.getTime() > lastSchoolDay && md <= '08-31') || Boolean(winter && md >= winter[0] && md <= winter[1]);
+    summerBreak || Boolean(winter && md >= winter[0] && md <= winter[1]);
   const newYearsEve = md === '12-31';
   const label = newYearsEve ? 'Sylwester' : holiday || (easterOffset === -1 ? 'Wielka Sobota' :
     working && schoolBreak ? 'Dzień bez nauki szkolnej' : '');
-  return {weekday, holiday, working, schoolBreak, newYearsEve, easterOffset, label};
+  return {weekday, holiday, working, summerBreak, schoolBreak, newYearsEve, easterOffset, label};
 }
 
 // Date-specific operator notices. Never carry a one-off suspension into another year.
