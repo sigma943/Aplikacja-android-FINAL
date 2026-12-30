@@ -155,3 +155,25 @@ test('108 from Rzeszów D.A. skips four l runs on 31 December at every stop only
   assert.deepEqual(api.pksGtfsDepartures(f,[stop],'2026-12-31').map(r=>r.trip_id),['725']);
  }
 });
+
+test('PKS legends follow a trip to SKR, independent of the displayed stop time',()=>{
+ const day='2026-12-31';
+ const f={provider:'pks',version:1,validFrom:'20261230',validUntil:'20261231',calendars:{},exceptions:{20261230:{PW:1},20261231:{PW:1}},
+  stops:{a:{name:'Gwoźnica Górna 24'},b:{name:'Gwoźnica Górna SKR 13'},c:{name:'Rzeszów D.A. 10'}},
+  patterns:[[['a',0,0,0,0],['b',420,420,0,0],['c',3600,3600,0,0]]],
+  trips:[430,740,1005].map(t=>[String(t),'108','PW',t*60,0])};
+ assert.deepEqual(api.pksGtfsDepartures(f,['b'],day).map(r=>r.trip_id),['740','1005']);
+ assert.equal(api.pksGtfsDepartures(f,['b'],'2026-12-30').length,3);
+ f.trips=[['x','999','PW',430*60,0],['y','999','PW',740*60,0]];
+ f.tripLegends={x:['Dm'],y:['Dmk']};
+ assert.deepEqual(api.pksGtfsDepartures(f,['b'],day).map(r=>r.trip_id),['y']);
+});
+test('route annotations are distinct from day restrictions',()=>{
+ const {isJourneyRunning:r}=load('lib/providers/pks-service.ts');
+ for(const code of ['DlHpR','Dmmk','DlpKW','Ddm_ML','Dm261',{symbol:'Dl'}])assert.equal(r([code],'2026-12-31'),false);
+ for(const code of ['Dmk','Dkmk','D_le','(D)_JN'])assert.ok(r(code,'2026-12-31'),code);
+ assert.equal(r('D2-5','2027-01-04'),false);
+ assert.equal(r('S134','2027-01-05'),false);
+ assert.ok(r('S134','2027-01-04'));
+ assert.equal(r('+d','2026-12-26'),false);
+});

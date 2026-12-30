@@ -1,3 +1,4 @@
+import {pksSymbols} from './providers/pks-service';
 import {serviceRuns,excludedPksTrip} from './gtfs-service';
 import {lineSuspended} from './service-day';
 import {unzipSync,strFromU8} from 'fflate';
@@ -48,7 +49,12 @@ export function parsePksGtfs(bytes:Uint8Array,provider='pks',source=PKS_GTFS_URL
  const times=new Map<string,Array<[number,string,number,number,number,number]>>();
  for(const s of read('stop_times.txt')){const a=clock(s.arrival_time||s.departure_time),d=clock(s.departure_time||s.arrival_time);if(!Number.isFinite(a)||!Number.isFinite(d))throw Error('Nieprawidłowa godzina GTFS');const list=times.get(s.trip_id)||[];list.push([Number(s.stop_sequence),s.stop_id,a,d,Number(s.pickup_type||0),Number(s.drop_off_type||0)]);times.set(s.trip_id,list);}
  const patterns:TimetableFeed['patterns']=[],patternIds=new Map<string,number>(),trips:TimetableFeed['trips']=[],headsigns:Record<string,string>={};
+ const tripLegends:Record<string,string[]>=Object.create(null);
  for(const t of read('trips.txt')){
+  if(provider==='pks'){
+   const codes=pksSymbols(t.trip_legends || t.legends || t.trip_symbols || '');
+   if(codes.length)tripLegends[t.trip_id]=codes;
+  }
   const list=times.get(t.trip_id);if(!routes[t.route_id]||!list||list.length<2)continue;
   list.sort((a,b)=>a[0]-b[0]);const start=list[0][3];
   const pattern:TimetableFeed['patterns'][number]=list.map(([sequence,id,a,d,pick,drop])=>[id,a-start,d-start,pick,drop,sequence]);
@@ -57,7 +63,7 @@ export function parsePksGtfs(bytes:Uint8Array,provider='pks',source=PKS_GTFS_URL
  }
  const dates=[...Object.values(calendars).flatMap(c=>[c.start,c.end]),...Object.keys(exceptions)].sort();
  let hash=2166136261;for(const byte of bytes)hash=Math.imul(hash^byte,16777619);
- const feed={version:1,provider,source,updatedAt:new Date().toISOString(),revision:(hash>>>0).toString(16),validFrom:dates[0],validUntil:dates.at(-1)!,stops,calendars,exceptions,patterns,trips,headsigns,managedLines:[...new Set(Object.values(routes))]};
+ const feed={version:1,provider,source,updatedAt:new Date().toISOString(),revision:(hash>>>0).toString(16),validFrom:dates[0],validUntil:dates.at(-1)!,stops,calendars,exceptions,patterns,trips,headsigns,tripLegends,managedLines:[...new Set(Object.values(routes))]};
  const normalized=normalizeJourneyFeed(feed,provider);
  if(normalized.diagnostics?.length)throw Error('Niepełny lub niespójny rozkład PKS.');
  return {...feed,...normalized};
@@ -154,12 +160,12 @@ export function pksGtfsDepartures(feed:PksGtfsFeed,ids:string[],date:string){
  const active=new Map<string,boolean>();
  for(const [trip,line,service,start,patternId] of feed.trips){
   if(!active.has(service))active.set(service,serviceRuns(feed,service,date));
-  if(!active.get(service)||excludedPksTrip(feed,date,line,start,patternId)||lineSuspended('pks',line,date))continue;
+  if(!active.get(service)||excludedPksTrip(feed,date,line,start,patternId,service,trip)||lineSuspended('pks',line,date))continue;
   const pattern=feed.patterns[patternId];
   for(const call of pattern){
    if(!selected.has(call[0])||call[3]===1||call===pattern.at(-1))continue;
    const seconds=start+call[2],clock=`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
-   rows.push({journey_id:'gtfs:'+trip,trip_id:trip,provider_id:'pks',line_name:line,route_description:feed.headsigns?.[trip]||feed.stops[pattern.at(-1)![0]]?.name||'',timetable_time:new Date(warsawTimeMs(date,clock)).toISOString(),deviation:null,legends:[],past:false});
+   rows.push({journey_id:'gtfs:'+trip,trip_id:trip,provider_id:'pks',line_name:line,route_description:feed.headsigns?.[trip]||feed.stops[pattern.at(-1)![0]]?.name||'',timetable_time:new Date(warsawTimeMs(date,clock)).toISOString(),deviation:null,legends:feed.tripLegends?.[trip]||[],past:false});
   }
  }
  return rows.sort((a,b)=>Date.parse(a.timetable_time)-Date.parse(b.timetable_time));

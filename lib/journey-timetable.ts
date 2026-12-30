@@ -9,7 +9,7 @@ import type {JourneySearchGraph} from './journey-footpath-network';
 import {sameRouteStopName} from './reconcile-route-stops';
 import {pksTerminalStop} from './pks-terminal-identity';
 
-export type TimetableFeed={version:number;provider:string;validFrom:string;validUntil:string;stops:Record<string,{name:string;lat:number;lon:number}>;
+export type TimetableFeed={tripLegends?:Record<string,string[]>;version:number;provider:string;validFrom:string;validUntil:string;stops:Record<string,{name:string;lat:number;lon:number}>;
  calendars:Record<string,{start:string;end:string;days:string}>;exceptions:Record<string,Record<string,number>>;
  patterns:Array<Array<[string,number,number,number,number,number?]>>;trips:Array<[string,string,string,number,number]>;diagnostics?:string[]};
 import type {Connection} from './journey-model';
@@ -49,7 +49,7 @@ export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,op
   const clock=(seconds:number)=>{if(!clockCache.has(seconds))clockCache.set(seconds,warsawTimeMs(serviceDate,`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`));return clockCache.get(seconds)!;};
   for(const [id,line,service,start,patternId] of feed.trips){
    if(!active.has(service))active.set(service,serviceRuns(feed,service,serviceDate));
-   if(!active.get(service)||excludedPksTrip(feed,serviceDate,line,start,patternId)||lineSuspended(provider,line,serviceDate))continue;
+   if(!active.get(service)||excludedPksTrip(feed,serviceDate,line,start,patternId,service,id)||lineSuspended(provider,line,serviceDate))continue;
    const pattern=feed.patterns[patternId];if(!pattern)continue;
    if(clock(start+pattern.at(-1)![1])<earliest||clock(start+pattern[0][2])>latest)continue;
    for(let i=1;i<pattern.length;i++){

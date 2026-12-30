@@ -15,7 +15,7 @@ function processTimetable(ttData: any, dayIso: string, codeToCompare: string,are
   const normalizedCodeNumber = parseInt(normalizedCode, 10);
   ttData.items.forEach((item: any) => {
     item.journeys?.forEach((journey: any) => {
-      journey = {...journey, legends:pksSymbols(journey.legends || [])};
+      journey = {...journey, legends:pksSymbols(journey.legends ?? journey.symbols ?? journey.legend ?? [])};
       const journeyCode = pksPhysicalPlatform(areaId,item.line_name,item.description,journey);
       const journeyCodeNumber = parseInt(journeyCode, 10);
       const isMatch =
@@ -119,7 +119,7 @@ async function fetchLegacyDepartures(stopId: string, areaId?: string, code?: str
     if(!Number.isFinite(ms)||excluded.has(departureKey(row)))return false;
     const day=warsawDateIso(0,new Date(ms));
     return !lineSuspended('pks',String(row.line_name),day) &&
-      filters.get(day)?.(row.line_name,ms)!==false && isJourneyRunning(row.legends||[],day);
+      filters.get(day)?.(row.line_name,ms)!==false && isJourneyRunning(row.legends ?? row.symbols ?? row.legend ?? [],day);
   });
   // A technical infoboard can contain several physical bays. Keep live delays
   // only for courses present in this bay's corrected, date-filtered timetable.
@@ -154,19 +154,26 @@ export async function fetchDeparturesClient(stopId:string,areaId?:string,code?:s
  if(!feed||!days.every(day=>pksGtfsCovers(feed,day)))return fetchLegacyDepartures(stopId,areaId,code,dateIso);
  const index=pksGtfsIndex(undefined,feed);
  const canonical=stopId.startsWith('gtfs:')?index?.canonicalByGtfsId?.get(stopId.slice(5)):undefined;
+ // A GTFS alias can still have a real PKS platform and dated legends.
+ const point=index?.stops?.[canonical||stopId];
+ if(point?.areaId && point.code && !point.areaId.startsWith('gtfs:') &&
+    (!areaId || areaId.startsWith('gtfs:') || areaId===point.areaId && !code)){
+   areaId=point.areaId;
+   code=point.code;
+ }
  let ids=index?.byStop[canonical||stopId];
  if(!ids&&stopId.startsWith('gtfs:')&&feed.stops[stopId.slice(5)])ids=[stopId.slice(5)];
  ids??=pksGtfsTerminalStopIds(feed,areaId,code)??undefined;
  if(!ids)return stopId.startsWith('gtfs:')?{journeys:[],warning:undefined}:fetchLegacyDepartures(stopId,areaId,code,dateIso);
  const excluded=new Set<string>();
  const filters=new Map<string,(line:string,time:number,trip?:string)=>boolean>();
- const legacy=stopId.startsWith('gtfs:')&&!(areaId&&code)?null:await fetchLegacyDepartures(stopId,areaId,code,dateIso,excluded,filters).catch(()=>null);
+ const legacy=stopId.startsWith('gtfs:')&&(!areaId||!code||areaId.startsWith('gtfs:'))?null:await fetchLegacyDepartures(canonical||stopId,areaId,code,dateIso,excluded,filters).catch(()=>null);
  const managed=new Set(feed.managedLines||feed.trips.map(t=>t[1]));
  const scheduled=days.flatMap(day=>pksGtfsDepartures(feed,ids,day)
   .filter(row=>filters.get(day)?.(row.line_name,Date.parse(row.timetable_time),row.trip_id)!==false));
  const rows=mergePksDirectionLabels(scheduled,legacy?.journeys||[]);
  rows.push(...(legacy?.journeys||[]).filter((row:any)=>!managed.has(String(row.line_name))));
- return {journeys:rows.filter(row=>dateIso||Date.parse(row.timetable_time)>=Date.now()-900_000&&Date.parse(row.timetable_time)<=Date.now()+86400_000).sort((a,b)=>Date.parse(a.timetable_time)-Date.parse(b.timetable_time)),warning:undefined};
+ return {journeys:rows.filter(row=>dateIso||Date.parse(row.timetable_time)>=Date.now()-900_000&&Date.parse(row.timetable_time)<=Date.now()+86400_000).sort((a,b)=>Date.parse(a.timetable_time)-Date.parse(b.timetable_time)),warning:legacy?.warning};
 }
 
 export {isJourneyRunning};

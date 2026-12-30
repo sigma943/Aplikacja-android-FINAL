@@ -1,3 +1,5 @@
+import catalog from './pks-service-legends.json';
+import {isJourneyRunning} from './providers/pks-service';
 import type {TimetableFeed} from './journey-timetable';
 import {serviceDay} from './service-day';
 
@@ -32,19 +34,27 @@ export function serviceRuns(feed: TimetableFeed, id: string, date: string) {
   return true;
 }
 
-// PKS Rzeszów, timetable effective 24 Dec 2026. The PW export omits the
-// individual "l" exclusions at https://pks.rzeszow.pl/komunikacja-miedzygminna-mks/108/
-// Match the complete journey by its first and last stop, not mutable GTFS IDs.
-const fromGwoznica = new Set([7*60+10,15*60+52,18*60+20,20*60+35]);
-const fromRzeszow = new Set([11*60+5,17*60+5,20*60+45,23*60+15]);
-export function excludedPksTrip(feed:TimetableFeed,date:string,line:string,start:number,patternId:number){
- if(feed.provider!=='pks'||date!=='2026-12-31'||line!=='108')return false;
- const pattern=feed.patterns[patternId];
- if(!pattern?.length)return false;
- const origin=feed.stops[pattern[0][0]]?.name||'';
- const destination=feed.stops[pattern[pattern.length-1][0]]?.name||'';
- const station=/^Rzeszów\s+D\.?\s*A\.?(?:\s|$)/i;
- const village=/^Gwoźnica Górna(?:\s+\d+)?$/i;
- return (fromRzeszow.has(start/60)&&station.test(origin)&&village.test(destination))||
-   (fromGwoznica.has(start/60)&&village.test(origin)&&station.test(destination));
+// The operator publishes exclusions which are not always in calendar_dates.
+// Index by both endpoints, departure minute and calendar group, never by line alone.
+const rules:Record<string,string> = catalog.rules;
+const endpoints = new WeakMap<TimetableFeed,Map<number,string>>();
+const place = (name:string) => name.toLowerCase().replace(/\s+\d+$/,'').replace(/[^a-ząćęłńóśźż0-9]/g,'');
+export function excludedPksTrip(feed:TimetableFeed,date:string,line:string,start:number,patternId:number,service:string,trip:string){
+  if(feed.provider!=='pks')return false;
+  const supplied = feed.tripLegends?.[trip];
+  if(supplied?.length && !isJourneyRunning(supplied,date))return true;
+  if(date<catalog.validFrom || date>catalog.validUntil)return false;
+  const group = service==='PW'||service.startsWith('PS_D')?'PS':service==='NR'?'NS':service;
+  if(!['PS','SS','NS'].includes(group))return false;
+  let cache=endpoints.get(feed);
+  if(!cache){cache=new Map();endpoints.set(feed,cache);}
+  let route=cache.get(patternId);
+  if(!route){
+    const pattern=feed.patterns[patternId];
+    if(!pattern?.length)return false;
+    route=[pattern[0],pattern[pattern.length-1]].map(call=>place(feed.stops[call[0]]?.name||'')).join('|');
+    cache.set(patternId,route);
+  }
+  const symbols=rules[[line,route,start/60,group].join('|')];
+  return Boolean(symbols && !isJourneyRunning(symbols,date));
 }
