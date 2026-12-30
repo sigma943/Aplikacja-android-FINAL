@@ -12,6 +12,7 @@ import {warsawClock,warsawDateIso,warsawTimeMs} from '@/lib/transit-time';
 import {useDialogFocus} from '@/lib/use-dialog-focus';
 import {useAppBack} from '@/lib/use-app-back';
 import dynamic from 'next/dynamic';
+import ServiceDayBadge from '../ServiceDayBadge';
 import JourneyIcon from './JourneyIcon';
 import './journeys.css';
 const JourneyMap=dynamic(()=>import('./JourneyMap'),{ssr:false,loading:()=> <p className="connections-hint">Ładowanie mapy…</p>});
@@ -72,6 +73,7 @@ export default function JourneyPlanner({stops,dark,active,allowMap=true,onClose}
     </div>
     <div className="connections-time-mode"><div className="connections-segment"><button aria-pressed={!arriveBy} onClick={()=>{invalidate();setArriveBy(false);}}>Odjazd</button><button aria-pressed={arriveBy} onClick={()=>{invalidate();setArriveBy(true);}}>Przyjazd</button></div><button className="connections-now" aria-pressed={now} onClick={()=>{invalidate();setNow(true);setDate(warsawDateIso());setTime(warsawClock(Date.now()));}}><Clock size={15}/>Teraz</button></div>
     <div className="connections-datetime"><label><CalendarDays size={18}/><span><small>Data podróży</small><input aria-label="Data podróży" type="date" min={warsawDateIso()} max={warsawDateIso(30)} value={date} onChange={e=>{invalidate();setNow(false);setDate(e.target.value);}}/></span></label><label><Clock size={18}/><span><small>Godzina</small><input aria-label="Godzina podróży" type="time" value={time} onChange={e=>{invalidate();setNow(false);setTime(e.target.value);}}/></span></label></div>
+    <ServiceDayBadge date={date}/>
     <button className="connections-preferences" onClick={()=>setPreferences(v=>!v)} aria-expanded={preferences}><SlidersHorizontal size={17}/><span>Preferencje podróży<small>{options.maxTransfers===0?'Bez przesiadek':'Do '+options.maxTransfers+' przesiadek'} · pieszo do {options.walkMeters} m</small></span>{preferences?<ChevronUp size={17}/>:<ChevronDown size={17}/>}</button>
     {preferences&&<div className="connections-preference-body">
      <label>Sortowanie<select value={options.sort} onChange={e=>changeOption({sort:e.target.value as JourneyOptions['sort']})}><option value="fastest">Najwcześniejszy przyjazd</option><option value="transfers">Najmniej przesiadek</option><option value="walking">Najmniej pieszo</option></select></label>

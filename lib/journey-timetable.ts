@@ -1,19 +1,42 @@
+import {lineSuspended,serviceDay} from './service-day';
 import type {Stop} from '@/Panel/src/types';
 import {stopDistance,type Journey,type JourneyLeg,type JourneyOptions} from './journey-planner';
 import {isRzeszowStation,matchesJourneyPlace} from './journey-places';
 import {warsawTimeMs} from './transit-time';
 
-export type TimetableFeed={version:number;provider:string;validFrom:string;validUntil:string;stops:Record<string,{name:string;lat:number;lon:number}>;
+export type TimetableFeed={source?:string;updates?:TimetableFeed[];version:number;provider:string;validFrom:string;validUntil:string;stops:Record<string,{name:string;lat:number;lon:number}>;
  calendars:Record<string,{start:string;end:string;days:string}>;exceptions:Record<string,Record<string,number>>;
  patterns:Array<Array<[string,number,number,number,number]>>;trips:Array<[string,string,string,number,number]>};
 export type Connection={from:Stop;to:Stop;departure:number;arrival:number;course:string;line:string;provider:string;pickup?:boolean;dropoff?:boolean};
 const carrier=(id:string)=>({id,name:id==='pks'?'PKS Rzeszów':id==='mpk'?'MPK Rzeszów':'Marcel',colorClass:''});
 export function serviceRuns(feed:TimetableFeed,id:string,date:string){
- const day=date.replaceAll('-',''),exception=feed.exceptions[day]?.[id];if(exception)return exception===1;
+ const day=date.replaceAll('-',''),changes=feed.exceptions[day];
+ // Legacy PKS exports repeat a single weekday group even on public holidays.
+ // Never replace an actual special service, an explicit removal or a date outside the feed.
+ if(feed.provider==='pks' && !Object.keys(feed.calendars).length && changes && Object.keys(changes).length===1 &&
+    (changes.PS===1 || changes.SS===1) && serviceDay(date).holiday &&
+    feed.trips.some(trip=>trip[2]==='NS')) return id==='NS';
+ const exception=changes?.[id];if(exception)return exception===1;
+ if(feed.provider==='mpk' && day==='20261224' && id==='1' &&
+    feed.source?.endsWith('gtfs-01-10-2026-31-12-2026-25-09-2026-09-14-02.zip'))return false;
  const c=feed.calendars[id],weekday=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7;
  return Boolean(c&&c.start<=day&&c.end>=day&&c.days[weekday]==='1');
 }
+export function timetableForDate(feed:TimetableFeed,date:string){
+ const key=date.replaceAll('-','');
+ return [...(feed.updates||[]),feed].find(f=>f.validFrom<=key&&key<=f.validUntil);
+}
 export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,options:JourneyOptions):Connection[]{
+ // Resolve each service day separately, including overnight trips across two editions.
+ const dates=new Map<TimetableFeed,string[]>();
+ for(const delta of [-1,0,1]){
+  const day=new Date(date+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+delta);
+  const iso=day.toISOString().slice(0,10),edition=timetableForDate(feed,iso);
+  if(edition)dates.set(edition,[...(dates.get(edition)||[]),iso]);
+ }
+ return [...dates].flatMap(([edition,serviceDates])=>editionConnections(edition,catalog,serviceDates,options));
+}
+function editionConnections(feed:TimetableFeed,catalog:Stop[],serviceDates:string[],options:JourneyOptions):Connection[]{
  const provider=feed.provider,namespace=provider==='mpk'?'mpk_rzeszow':provider;
  const exact=new Map<string,Stop>();for(const stop of catalog)for(const id of String(stop.providerStopIds?.[namespace]||'').split(',').filter(Boolean)){
   // PKS technical IDs differ from GTFS. Only explicitly stored GTFS IDs are exact.
@@ -24,7 +47,10 @@ export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,op
  const named=new Map<string,Stop[]>();for(const stop of providerStops){const key=nameKey(stop.name,stop.code),list=named.get(key)||[];list.push(stop);named.set(key,list);}
  const mapped=new Map<string,Stop>();
  for(const [id,point] of Object.entries(feed.stops)){
-  if(isRzeszowStation(point)){mapped.set(id,{...point,id:`journey:${provider}:${id}`,name:point.name.replace(/(D\.?A\.?)\s+(\d+)$/i,'$1 st. $2'),type:'bus',carriers:[carrier(provider)],lines:[],isFavorite:false,sourceProviderIds:[namespace],providerStopIds:{[namespace]:id}});continue;}
+  if(isRzeszowStation(point)){
+   const platforms=named.get(nameKey(point.name))||[];
+   const address=platforms.length===1?platforms[0]:undefined;
+   mapped.set(id,{...point,areaId:address?.areaId,code:address?.code,pksStopPoints:address?.pksStopPoints,id:`journey:${provider}:${id}`,name:point.name.replace(/(D\.?A\.?)\s+(\d+)$/i,'$1 st. $2'),type:'bus',carriers:[carrier(provider)],lines:[],isFavorite:false,sourceProviderIds:[namespace],providerStopIds:{[namespace]:id}});continue;}
   const known=exact.get(id);if(known){mapped.set(id,known);continue;}
   const names=named.get(nameKey(point.name))||[];
   const sameName=names.length===1&&stopDistance(names[0],point as Stop)<250?names[0]:undefined;
@@ -37,12 +63,14 @@ export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,op
  }
  const earliest=options.arriveBy?options.at-6*3600_000:options.at,latest=options.arriveBy?options.at:options.at+6*3600_000;
  const connections:Connection[]=[];
- for(const delta of [-1,0,1]){
-  const day=new Date(date+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+delta);const serviceDate=day.toISOString().slice(0,10);
+ for(const serviceDate of serviceDates){
+  const active=new Map<string,boolean>();
   const clockCache=new Map<number,number>();
   const clock=(seconds:number)=>{if(!clockCache.has(seconds))clockCache.set(seconds,warsawTimeMs(serviceDate,`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`));return clockCache.get(seconds)!;};
   for(const [id,line,service,start,patternId] of feed.trips){
-   if(!serviceRuns(feed,service,serviceDate))continue;const pattern=feed.patterns[patternId];if(!pattern)continue;
+   if(!active.has(service))active.set(service,serviceRuns(feed,service,serviceDate));
+   if(!active.get(service)||lineSuspended(provider,line,serviceDate))continue;
+   const pattern=feed.patterns[patternId];if(!pattern)continue;
    if(clock(start+pattern.at(-1)![1])<earliest||clock(start+pattern[0][2])>latest)continue;
    for(let i=1;i<pattern.length;i++){
     const a=pattern[i-1],b=pattern[i],from=mapped.get(a[0]),to=mapped.get(b[0]),departure=clock(start+a[2]),arrival=clock(start+b[1]);
