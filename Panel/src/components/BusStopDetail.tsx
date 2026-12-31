@@ -272,7 +272,7 @@ export default function BusStopDetail({ stop, onBack, toggleFavorite, loadDepart
                     <span className={`text-[16px] font-semibold ${isSelected ? (isDarkTheme ? 'text-white' : 'text-slate-900') : (isDarkTheme ? 'text-slate-300' : 'text-slate-700')}`}>
                       {day.dayNum}
                     </span>
-                    <ServiceDayBadge date={day.iso} compact/>
+                    <ServiceDayBadge date={day.iso}/>
                   </button>
                 );
               })}
@@ -317,7 +317,6 @@ export default function BusStopDetail({ stop, onBack, toggleFavorite, loadDepart
                  <div data-scene-label className="text-xs font-medium text-slate-400">
                    {days[selectedDayIndex].weekday}, {days[selectedDayIndex].dayNum} {days[selectedDayIndex].monthName}
                  </div>
-                 <ServiceDayBadge date={selectedDateKey}/>
 
                </div>
              </div>
