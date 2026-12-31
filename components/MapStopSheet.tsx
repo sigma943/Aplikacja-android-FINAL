@@ -1,7 +1,6 @@
 'use client';
 import {useJourneyReducedMotion as useReducedMotion} from '@/lib/journey-motion';
 
-import ServiceDayBadge from './ServiceDayBadge';
 import {formatBusDelayMinutes} from '@/lib/bus-punctuality';
 import { Clock, ChevronUp } from 'lucide-react';
 import { motion, type MotionStyle } from 'motion/react';
@@ -85,7 +84,6 @@ export default function MapStopSheet({ preview=false,name, expanded, onExpandedC
               {(index === 0 || departure.day !== departures[index - 1].day) && (
                 <div className="flex flex-wrap items-center gap-x-2 px-1 empty:hidden [&:not(:empty)]:pb-2">
                   {departure.day && <p className="map-detail-muted text-[10px] font-bold uppercase tracking-wide">{departure.day}</p>}
-                  {departure.dateIso && <ServiceDayBadge date={departure.dateIso}/>}
                 </div>
               )}
               <div data-departure-row className="map-detail-row mb-2 flex items-center gap-3 rounded-2xl border p-3">

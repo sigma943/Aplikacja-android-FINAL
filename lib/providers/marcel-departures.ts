@@ -1,3 +1,4 @@
+import {marcelCourseRuns} from './marcel-service';
 import type {Departure,Stop} from '@/Panel/src/types';
 import {fetchMarcelRoutesClient,fetchMarcelCoursesClient,fetchMarcelPublicCourseStopsClient,fetchMarcelLivePositionsClient,estimateMarcelCourseDelay} from '../pks-client';
 import {warsawTimeMs} from '../transit-time';
@@ -22,8 +23,9 @@ export async function loadMarcelStopDepartures(stop:Stop,date:string,today:boole
     return time>=now-3*3600_000?Math.abs(time-now):24*3600_000+Math.abs(time-now);
   };
   ordered.sort((a,b)=>priority(a)-priority(b));
-  await Promise.all(ordered.map(course=>fetchMarcelPublicCourseStopsClient(course.idKu).then(async points=>{
+  await Promise.all(ordered.map(course=>fetchMarcelPublicCourseStopsClient(course.idKu,date).then(async points=>{
     successful++;
+    if (!marcelCourseRuns(course,date,points)) return;
     const matchesForCourse: Array<{rowIndex:number;pointIndex:number}> = [];
     points.forEach((point,index)=>{
       if(index>=points.length-1)return;

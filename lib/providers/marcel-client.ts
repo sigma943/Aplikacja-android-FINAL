@@ -575,8 +575,9 @@ const marcelTimetable = createMarcelTimetableApi(requestJson,MARCEL_API_BASE_URL
 export const {fetchMarcelRoutesClient,fetchMarcelCoursesClient} = marcelTimetable;
 /** The stop list, map badges and bus details reuse the same persistent course response. */
 
-export async function fetchMarcelPublicCourseStopsClient(id: number | string) {
-  const points = await marcelTimetable.fetchMarcelPublicCourseStopsClient(id);
+export async function fetchMarcelPublicCourseStopsClient(id: number | string, date = warsawDateIso()) {
+  const points = await marcelTimetable.fetchMarcelPublicCourseStopsClient(id, date);
+  if (date !== warsawDateIso()) return points;
   marcelPublicCourseStops.set(String(id), points);
   if (marcelPublicCourseStops.size > 700) marcelPublicCourseStops.delete(marcelPublicCourseStops.keys().next().value!);
   return points;

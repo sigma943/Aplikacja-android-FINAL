@@ -931,16 +931,18 @@ function getMarcelStopsIndex(dateIso: string, options?: { forceRefresh?: boolean
       await mapWithConcurrency(routes, 4, async route => {
         ensureNeeded();
         const routeId = String(route.idTr);
-        let courses = await fetchMarcelCoursesClient(route.idTr, dateIso);
+        let courseDate = dateIso;
+        let courses = await fetchMarcelCoursesClient(route.idTr, courseDate);
         // Look ahead only for routes without service today; do not download seven full timetables.
         for (let offset = 1; !courses.length && offset < 7; offset++) {
           ensureNeeded();
-          courses = await fetchMarcelCoursesClient(route.idTr, warsawDateIso(offset, new Date(dateIso + 'T12:00:00Z')));
+          courseDate = warsawDateIso(offset, new Date(dateIso + 'T12:00:00Z'));
+          courses = await fetchMarcelCoursesClient(route.idTr, courseDate);
         }
         const courseIds = [...new Set(courses.map(course => course.idKu))];
         await mapWithConcurrency(courseIds, 2, async courseId => {
         ensureNeeded();
-        const stopsForCourse = await fetchMarcelPublicCourseStopsClient(courseId);
+        const stopsForCourse = await fetchMarcelPublicCourseStopsClient(courseId, courseDate);
         ensureNeeded();
         stopsForCourse.forEach((courseStop) => {
           const strippedName=stripMarcelStopName(courseStop.nazPr);
