@@ -1,3 +1,5 @@
+import {firstPksFleet, pksLineName, pksPosition, pksRows, pksTechnical} from './pks-live-feed';
+import {visibleFleet} from './vehicle-visibility';
 import {foregroundRequest} from './app-activity';
 import {writePersistentRouteGeometry} from './map/route-cache';
 import {getEffectiveMpkDelay, fetchMpkTripSchedule} from './providers/mpk-vehicles';
@@ -26,7 +28,7 @@ import {warsawDateIso, warsawTimeMs} from './transit-time';
 
 import {type ShapePoint, type StopPointIndex, type TransportProviderId, type PkpQueryViewport, type RouteGeometryClientRequest, type RouteGeometryClientResponse, type TransportApiVehicle, type TransportApiVehiclesResponse} from './transport/types';
 import {TRANSPORT_API_BASE_URL} from './transport/endpoints';
-import {isNative, requestJson, transportApiUrl} from './transport/http';
+import {isNative, requestEinfoJson, requestJson, transportApiUrl} from './transport/http';
 import {distanceMeters, computeObservedSpeedKmh} from './transport/vehicle-speed';
 import {mapTransportVehicleToClient} from './transport/vehicle-adapter';
 import {fetchRoadRouteForStops} from './transport/road-routing';
@@ -41,7 +43,12 @@ let pksSnapshotVersion=0;
 
 async function fetchPksVehiclesSnapshotUnshared(signal?: AbortSignal) {
   const version=++pksSnapshotVersion;
-  const remember=(source:string,rows:any[])=>{pksSnapshotSelection.remember(source,rows,version,Date.now());return rows;};
+  const remember = (source:string, feed:unknown) => {
+    const now = Date.now();
+    const rows = pksRows(feed, now);
+    if (!signal?.aborted) pksSnapshotSelection.remember(source, rows, version, now);
+    return rows;
+  };
   const panelFeedUrl = isNative() ? 'http://185.214.67.112/api/its/vehicles' : '/api/pks/vehicles';
   const panelRequest = requestJson<any>(panelFeedUrl, {
     signal,
@@ -51,23 +58,17 @@ async function fetchPksVehiclesSnapshotUnshared(signal?: AbortSignal) {
           Accept: 'application/json',
         }
       : { Accept: 'application/json' },
-  }).then((feed) => remember('panel',Array.isArray(feed?.items) ? feed.items : Array.isArray(feed) ? feed : []));
-  const directRequest = requestJson<any[]>('https://www.mpkrzeszow.pl/pks/get_vehicles.php', { signal }).then(rows=>remember('direct',rows));
-  try {
-    const rows=await Promise.any([panelRequest, directRequest].map(async (request) => {
-      const items = await request;
-      if (!Array.isArray(items) || items.length === 0) throw new Error('Empty PKS snapshot');
-      return items;
-    }));
-    return pksSnapshotSelection.select(rows,Date.now());
-  } catch (error) {
-    if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError');
-  }
+  }).then(feed => remember('panel', feed));
+  const directRequest = requestJson<unknown>('https://www.mpkrzeszow.pl/pks/get_vehicles.php', { signal })
+    .then(feed => remember('direct', feed));
+  const rows = await firstPksFleet([panelRequest, directRequest], signal);
+  if (rows.some(v => pksLineName(v) && !pksTechnical(v))) return pksSnapshotSelection.select(rows, Date.now());
 
-  const wsItems = await foregroundRequest(activeSignal => fetchPksVehiclesFromPanelWebSocket(activeSignal), signal).catch(() => []);
-  if (wsItems.length > 0) return wsItems;
-
-  return [];
+  const backup = await firstPksFleet([
+    requestEinfoJson<unknown>('its/vehicles', {signal}).then(feed => remember('einfo', feed)),
+    foregroundRequest(fetchPksVehiclesFromPanelWebSocket, signal).then(feed => remember('socket', feed)),
+  ], signal);
+  return pksSnapshotSelection.select(backup.length ? backup : rows, Date.now());
 }
 
 function fetchPksVehiclesFromPanelWebSocket(signal?: AbortSignal): Promise<any[]> {
@@ -95,7 +96,7 @@ function fetchPksVehiclesFromPanelWebSocket(signal?: AbortSignal): Promise<any[]
       ws.onmessage = (event) => {
         try {
           const payload = JSON.parse(String(event.data || ''));
-          const items = Array.isArray(payload?.items) ? payload.items : [];
+          const items = pksRows(payload, Date.now());
           if (items.length > 0) finish(items);
         } catch {
           finish([]);
@@ -184,12 +185,13 @@ function getTripBase(tripId: unknown) {
 }
 
 function formatStopName(rawName: string | undefined) {
-  if (!rawName) return 'Przystanek nieznany';
+  if (typeof rawName !== 'string' || !rawName) return 'Przystanek nieznany';
   return rawName.trim();
 }
 
 function buildSchedule(nextStopPoints: any[] | undefined, stopsDict: StopPointIndex, path: number[]): StopSchedule[] {
-  return (nextStopPoints || []).map((sp: any, index, points) => {
+  const valid = Array.isArray(nextStopPoints) ? nextStopPoints.filter(sp => sp && typeof sp === 'object') : [];
+  return valid.map((sp: any, index, points) => {
     const stopId = Number(sp.stop_point_id ?? sp.stopPointId ?? sp.id);
     const plannedRaw = sp.planned_departure_time ?? sp.timetable_time ?? sp.planned;
     const realRaw = sp.real_departure_time ?? sp.real;
@@ -218,7 +220,7 @@ function buildRoutePath(route: any): number[] {
   if (fromStopPoints.length > 1) return fromStopPoints;
 
   const links = Array.isArray(route?.route_links)
-    ? [...route.route_links].sort((a: any, b: any) => Number(a?.index ?? 0) - Number(b?.index ?? 0))
+    ? route.route_links.filter(Boolean).sort((a: any, b: any) => Number(a?.index ?? 0) - Number(b?.index ?? 0))
     : [];
   const fromLinks: number[] = [];
   for (const link of links) {
@@ -233,7 +235,7 @@ function buildRoutePath(route: any): number[] {
 
 function inferVehicleStatus(v: any,speed: number,now: number,hasLine: boolean,schedule: StopSchedule[],path:number[]) {
   if(!hasLine)return {status:'inactive' as const,statusText:'Pojazd bez przypisanej linii',nextTripStartAtMs:undefined,nextTripFirstStopId:undefined};
-  if(v.journey?.route?.is_technical)return {status:'technical' as const,statusText:'Przejazd techniczny',nextTripStartAtMs:undefined,nextTripFirstStopId:undefined};
+  if(pksTechnical(v))return {status:'technical' as const,statusText:'Przejazd techniczny',nextTripStartAtMs:undefined,nextTripFirstStopId:undefined};
   const firstId=path[0];
   const pointNumber=Number(v.position?.last_stop_point_number);
   const distance=Number(v.position?.last_stop_point_distance);
@@ -252,26 +254,19 @@ function mapVehicle(
   stopsDict: StopPointIndex,
   includeDetails = true,
 ): Vehicle | null {
-  const position = v.position || v.location || {};
-  const lat = Number(position.lat ?? position.latitude);
-  const lon = Number(position.long ?? position.lon ?? position.lng ?? position.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-
-  const signalRaw = (position.position_date || position.timestamp || v.lastUpdate || v.updatedAt)
-    ? String(position.position_date || position.timestamp || v.lastUpdate || v.updatedAt).replace(' ', 'T')
-    : '';
-  const signalMs = signalRaw ? transitTimestamp(signalRaw) : now;
-  const lineName = String(v.journey?.line?.line_name || v.journey?.line?.name || '').trim() || '---';
-  const fallbackLineName = String(v.line_name || v.line || '').trim();
-  const effectiveLineName = lineName !== '---' ? lineName : (fallbackLineName || '---');
-  const hasLine = effectiveLineName !== '---' && effectiveLineName !== '?';
-  const ageSec = Math.max(0, Math.floor((now - (Number.isNaN(signalMs) ? now : signalMs)) / 1000));
-  if (!includeInactive && !hasLine) return null;
-  if (ageSec > 7 * 60) return null;
+  const gps = pksPosition(v, now);
+  if (!gps) return null;
+  const {lat, lon, signalMs} = gps;
+  const position = v.position ?? v.location ?? v;
+  const line = pksLineName(v);
+  const hasLine = Boolean(line);
+  if (!includeInactive && (!hasLine || pksTechnical(v))) return null;
+  const effectiveLineName = line || '---';
+  const ageSec = Math.max(0, Math.floor((now - signalMs) / 1000));
 
   const vehicleId = String(v.vehicle_id ?? v.id ?? `json-${getTripBase(v.trip_id) || now}`);
   const rawSpeed = Number(position.speed);
-  const speed = computeObservedSpeedKmh(`pks:${vehicleId}`, lat, lon, Number.isNaN(signalMs) ? now : signalMs, rawSpeed);
+  const speed = computeObservedSpeedKmh(`pks:${vehicleId}`, lat, lon, signalMs, rawSpeed);
   const destination = v.journey?.route?.description || v.journey?.route?.name || v.route_description || v.direction || 'W trasie';
   const path = buildRoutePath(v.journey?.route);
   const nextStops = buildSchedule(v.next_stop_points, stopsDict, path);
@@ -307,9 +302,9 @@ function mapVehicle(
     journeyId: v.journey?.journey_id ?? v.trip_id ?? undefined,
     tripId: v.trip_id ?? undefined,
     serviceId:
-      typeof v.journey?.service === 'object'
+      v.journey?.service != null && typeof v.journey.service === 'object'
         ? v.journey.service.service_code || v.journey.service.service_id || String(v.journey.service.timetable_id || '')
-        : v.journey?.service,
+        : v.journey?.service ?? undefined,
     brigadeName:
       typeof v.brigade_name === 'string'
         ? v.brigade_name
@@ -421,7 +416,7 @@ export async function fetchVehiclesClient(
   });
 
   const results = await Promise.all(requests.map(async (request, index) => {
-    const vehicles = await request;
+    const vehicles = visibleFleet(await request, includeInactive);
     if (!options?.signal?.aborted) options?.onProviderLoaded?.(activeProviders[index], vehicles);
     return vehicles;
   }));

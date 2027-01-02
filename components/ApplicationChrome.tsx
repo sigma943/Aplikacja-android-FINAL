@@ -18,8 +18,8 @@ export function StopTabIcon({ className = '' }: { className?: string }) {
   );
 }
 
-type HeaderProps={mapGlassPanel:string;mapGlassInput:string;themeColor:string;transparentUI:boolean;isDark:boolean;isManualRefreshing:boolean;showAlertDot:boolean;error?:string|null;isOffline:boolean;textSub:string;filterRoute:string;setFilterRoute:(value:string)=>void;handleManualRefresh:()=>void;closeMapPanelsForSearch:()=>void};
-export function MapHeader({mapGlassPanel,mapGlassInput,themeColor,transparentUI,isDark,isManualRefreshing,showAlertDot,error,isOffline,textSub,filterRoute,setFilterRoute,handleManualRefresh,closeMapPanelsForSearch}:HeaderProps){return (
+type HeaderProps={noPksPositions?:boolean;mapGlassPanel:string;mapGlassInput:string;themeColor:string;transparentUI:boolean;isDark:boolean;isManualRefreshing:boolean;showAlertDot:boolean;error?:string|null;isOffline:boolean;textSub:string;filterRoute:string;setFilterRoute:(value:string)=>void;handleManualRefresh:()=>void;closeMapPanelsForSearch:()=>void};
+export function MapHeader({noPksPositions,mapGlassPanel,mapGlassInput,themeColor,transparentUI,isDark,isManualRefreshing,showAlertDot,error,isOffline,textSub,filterRoute,setFilterRoute,handleManualRefresh,closeMapPanelsForSearch}:HeaderProps){return (
 <div data-map-search-panel className={`pks-map-search-panel ${mapGlassPanel} rounded-[1.4rem] border p-3 md:p-4 flex flex-col gap-3 pointer-events-auto w-full md:w-96 transition-all`}>
 
                 <canvas data-horyzont-glass="filter" aria-hidden="true" hidden width={1} height={1}/>
@@ -39,7 +39,7 @@ export function MapHeader({mapGlassPanel,mapGlassInput,themeColor,transparentUI,
                         <RefreshCw className={`w-4 h-4 ${isManualRefreshing ? 'animate-spin' : ''}`} />
                      </button>
                      {showAlertDot ? (
-                        <span className="relative flex h-2.5 w-2.5" title={error || (isOffline ? 'Offline' : 'Błąd')}>
+                        <span className="relative flex h-2.5 w-2.5" title={error || (isOffline ? 'Offline' : noPksPositions ? 'Brak pozycji PKS' : 'Błąd')}>
                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75"></span>
                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
                         </span>
@@ -71,7 +71,7 @@ export function MapHeader({mapGlassPanel,mapGlassInput,themeColor,transparentUI,
                      </button>
                   )}
                 </div>
-
+                {noPksPositions && <p role="status" className="relative z-[1] text-xs font-medium">PKS · Brak aktualnych pozycji GPS dla wybranych autobusów.</p>}
               </div>
 );}
 

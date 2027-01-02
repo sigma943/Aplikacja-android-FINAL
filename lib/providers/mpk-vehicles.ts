@@ -231,7 +231,7 @@ function mapMpkDirectVehicle(
     serviceId: rawVehicle.kwi?.trim() || details?.brygada,
     tripId: details?.trip_id ?? rawVehicle.tripid ?? mpkMybusCourseId(rawVehicle) ?? rawVehicle.ik ?? undefined,
     brigadeName: rawVehicle.kwi?.trim() || details?.brygada,
-    status: isBreak ? 'break' : 'active',
+    status: !hasLine || rawVehicle.online === 'no' ? 'inactive' : isBreak ? 'break' : 'active',
     statusText: operating.statusText,
   };
 }

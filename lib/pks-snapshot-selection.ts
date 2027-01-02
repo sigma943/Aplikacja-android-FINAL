@@ -1,3 +1,4 @@
+import {pksTechnical} from './pks-live-feed';
 import {transitTimestamp} from './bus-operating-state';
 import {warsawDateIso,warsawTimeMs} from './transit-time';
 import {readBusCoordinates} from './bus-coordinates';
@@ -11,9 +12,9 @@ function underway(v:any,at:number){
  const sequence=Number(v?.position?.last_stop_point_number);
  const path=v?.journey?.route?.stop_points,links=v?.journey?.route?.route_links;
  const count=Array.isArray(path)&&path.length>1?path.length:Array.isArray(links)?links.length+1:0;
- if(!Number.isInteger(sequence)||count<2||!Number.isFinite(start(v))||start(v)>at+15_000||sequence<1||sequence>=count||v?.journey?.route?.is_technical)return false;
+ if(!Number.isInteger(sequence)||count<2||!Number.isFinite(start(v))||start(v)>at+15_000||sequence<1||sequence>=count||pksTechnical(v))return false;
  return Array.isArray(v.next_stop_points)&&v.next_stop_points.some((s:any)=>{
-  const time=transitTimestamp(s.real_departure_time??s.real??s.planned_departure_time??s.planned);
+  const time=transitTimestamp(s?.real_departure_time??s?.real??s?.planned_departure_time??s?.planned);
   return Number.isFinite(time)&&time>=at-120_000;
  });
 }

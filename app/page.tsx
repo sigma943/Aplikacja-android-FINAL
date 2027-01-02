@@ -1,6 +1,7 @@
 'use client';
 import {vehicleTripFinished} from '@/lib/vehicle-trip-finished';
 import {DEFAULT_APP_THEME,normalizeAppTheme,readAppTheme,resolveAppTheme,systemPrefersDark,THEME_SCREEN_COLORS,themeDecoration,type AppTheme} from '@/lib/app-theme';
+import {visibleFleet} from '@/lib/vehicle-visibility';
 import {reconcileVehicles} from '@/lib/vehicle-reconcile';
 import {platformPosition,loadStopPlatforms} from '@/lib/stop-platform-position';
 import {loadOptionsCode,loadTransportSelectorCode,loadBusDetailsCode,loadTrainDetailsCode,warmPanelCode} from '@/lib/home/panel-code';
@@ -120,7 +121,10 @@ export default function Home() {
   const lastViewportFetchAtRef = useRef(0);
 
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [showInactive, setShowInactive] = useState(false);
+  const [fleet, setVehicles] = useState<Vehicle[]>([]);
+  const vehicles = useMemo(() => visibleFleet(fleet, showInactive), [fleet, showInactive]);
+  const [pksEmpty, setPksEmpty] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   const [appLoadTimedOut, setAppLoadTimedOut] = useState(false);
@@ -174,7 +178,6 @@ export default function Home() {
   // Customization States
   const [themeColor, setThemeColor] = useState('#00A3A2');
   const [appearanceReady,setAppearanceReady]=useState(false);
-  const [showInactive, setShowInactive] = useState(false);
   const [showMapStops,setShowMapStops]=useState(false);
   // Match the exported HTML first; restore preferences after hydration so React
   // updates theme classes rather than retaining mismatched server attributes.
@@ -645,7 +648,9 @@ export default function Home() {
         pkpViewport: mapViewportRef.current || undefined,
         onProviderLoaded: (provider, loaded) => {
           if (controller.signal.aborted || vehiclesFetchAbortRef.current !== controller) return;
-          if (!activeProvidersRef.current.includes(provider) || loaded.length === 0) return;
+          if (!activeProvidersRef.current.includes(provider)) return;
+          if (provider === 'pks') setPksEmpty(loaded.length === 0);
+          if (loaded.length === 0) return;
           lastProviderNonEmptyAtRef.current.set(provider, Date.now());
           const next = reconcileVehicles(vehiclesRef.current,[...vehiclesRef.current.filter((vehicle) => (vehicle.provider || 'pks') !== provider), ...loaded]);
           vehiclesRef.current = next;
@@ -1044,7 +1049,9 @@ export default function Home() {
   const onMapCenterComplete=useCallback(()=>setMapCenter(null),[]);
   const onMapClick=useCallback(()=>{setSelectedBus(null);setSelectedBusDetailsLoading(false);setSelectedStopId(null);setSelectedExternalStop(null);setIsTransportPanelOpen(false);},[setSelectedStopId]);
   const selectedBusHeaderStyle=vehicleHeaderStyle(selectedVehicleColor,transparentUI,isDark);
-  const showAlertDot = Boolean(error || isOffline);
+  const noPksPositions = pksEmpty && !isOffline && activeProviders.includes('pks') &&
+    !vehicles.some(v => (v.provider || 'pks') === 'pks');
+  const showAlertDot = Boolean(error || isOffline || noPksPositions);
 
   const transportOptions = useMemo<TransportOption[]>(() => {
     const options: TransportOption[] = [
@@ -1264,7 +1271,7 @@ export default function Home() {
             <div data-map-toolbar data-map-detail={Boolean(selectedBus||selectedStopId)} className={`absolute top-0 left-0 right-0 z-10 p-2 md:p-4 pointer-events-none ${activeTab === 'map' ? 'flex' : 'hidden'} flex-col md:flex-row justify-between items-start md:items-center gap-4`}>
 
               {/* Top Box Mobile / Desktop */}
-              <MapHeader mapGlassPanel={mapGlassPanel} mapGlassInput={mapGlassInput} themeColor={activeThemeColor} transparentUI={transparentUI} isDark={isDark} isManualRefreshing={isManualRefreshing} showAlertDot={showAlertDot} error={error} isOffline={isOffline} textSub={textSub} filterRoute={filterRoute} setFilterRoute={setFilterRoute} handleManualRefresh={handleManualRefresh} closeMapPanelsForSearch={closeMapPanelsForSearch}/>
+              <MapHeader noPksPositions={noPksPositions} mapGlassPanel={mapGlassPanel} mapGlassInput={mapGlassInput} themeColor={activeThemeColor} transparentUI={transparentUI} isDark={isDark} isManualRefreshing={isManualRefreshing} showAlertDot={showAlertDot} error={error} isOffline={isOffline} textSub={textSub} filterRoute={filterRoute} setFilterRoute={setFilterRoute} handleManualRefresh={handleManualRefresh} closeMapPanelsForSearch={closeMapPanelsForSearch}/>
 
 
               <div data-map-carriers className="flex w-full justify-end md:hidden pointer-events-auto -mt-2 pr-1">
@@ -1498,4 +1505,3 @@ export default function Home() {
     </div>
   );
 }
-
