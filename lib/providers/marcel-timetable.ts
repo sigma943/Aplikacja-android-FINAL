@@ -1,3 +1,4 @@
+import {marcelCourseActive} from './marcel-service';
 import {readTimetableCache,writeTimetableCache} from '../timetable-cache';
 import {limitTimetableRequest} from '../stop-timetable-store';
 export type MarcelRoute={idTr:number;nazTr:string;nazMiOd?:string;nazMiDo?:string};
@@ -26,7 +27,7 @@ export function createMarcelTimetableApi(request:Request,base:string){
   const object=(row:unknown):row is Record<string,unknown>=>Boolean(row&&typeof row==='object'&&!Array.isArray(row));
   return {
     fetchMarcelRoutesClient:()=>cached<MarcelRoute>('marcel:v1:routes','/client/api/search/trasy?appVersion=v1.67',6*3600_000,row=>object(row)&&Number.isFinite(Number(row.idTr))&&typeof row.nazTr==='string'),
-    fetchMarcelCoursesClient:(routeId:number|string,date:string)=>cached<MarcelCourse>(`marcel:v1:courses:${routeId}:${date}`,`/client/api/search/wariantTrasy/kusy?data=${encodeURIComponent(date)}&idTr=${encodeURIComponent(String(routeId))}&appVersion=v1.67`,15*60_000,row=>object(row)&&Number.isFinite(Number(row.idKu))),
-    fetchMarcelPublicCourseStopsClient:(id:number|string)=>cached<MarcelCourseStopPublic>(`marcel:v1:stops:${id}`,`/client/api/trasy/kurs/${encodeURIComponent(String(id))}?appVersion=v1.67`,6*3600_000,row=>object(row)&&(typeof row.nazPr==='string'||typeof row.nazMi==='string')),
+    fetchMarcelCoursesClient:(routeId:number|string,date:string)=>cached<MarcelCourse>(`marcel:v2:courses:${routeId}:${date}`,`/client/api/search/wariantTrasy/kusy?data=${encodeURIComponent(date)}&idTr=${encodeURIComponent(String(routeId))}&appVersion=v1.67`,5*60_000,row=>object(row)&&Number.isFinite(Number(row.idKu))).then(rows=>rows.filter(course=>marcelCourseActive(course,date))),
+    fetchMarcelPublicCourseStopsClient:(id:number|string,date?:string)=>cached<MarcelCourseStopPublic>(`marcel:v2:stops:${date || 'undated'}:${id}`,`/client/api/trasy/kurs/${encodeURIComponent(String(id))}?appVersion=v1.67`,6*3600_000,row=>object(row)&&(typeof row.nazPr==='string'||typeof row.nazMi==='string')),
   };
 }

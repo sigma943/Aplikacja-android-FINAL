@@ -22,7 +22,7 @@ test('Warsaw day bounds follow daylight saving transitions',()=>{
 
 test('GPS 496m access finds later real 108 rides and a short crossing instead of a return bus',()=>{
  const fs=require('node:fs'),{gunzipSync}=require('node:zlib'),{feedConnections}=load('lib/journey-timetable.ts');
- const feed=JSON.parse(gunzipSync(fs.readFileSync('public/data/journeys/pks.json.gz')));
+ const feed=JSON.parse(gunzipSync(fs.readFileSync('test/fixtures/pks-timetable-2026-10-19.json.gz')));
  const stop=id=>({...feed.stops[id],id:'journey:pks:'+id,type:'bus',carriers:[],lines:[],isFavorite:false});
  const from={...stop('10'),id:'journey:my-location',lat:feed.stops['10'].lat-.0033,name:'Twoja lokalizacja'},to=stop('1789');
  const o={...options,at:clock('10:40'),maxTransfers:1,walkMeters:500};

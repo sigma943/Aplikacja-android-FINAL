@@ -1,3 +1,5 @@
+import {serviceRuns,excludedPksTrip} from './gtfs-service';
+import {lineSuspended} from './service-day';
 import type {Stop} from '@/Panel/src/types';
 import {journeyWindow,stopDistance,type Journey,type JourneyLeg,type JourneyOptions} from './journey-planner';
 import {isRzeszowStation,matchesJourneyPlace} from './journey-places';
@@ -7,17 +9,13 @@ import type {JourneySearchGraph} from './journey-footpath-network';
 import {sameRouteStopName} from './reconcile-route-stops';
 import {pksTerminalStop} from './pks-terminal-identity';
 
-export type TimetableFeed={version:number;provider:string;validFrom:string;validUntil:string;stops:Record<string,{name:string;lat:number;lon:number}>;
+export type TimetableFeed={tripLegends?:Record<string,string[]>;version:number;provider:string;validFrom:string;validUntil:string;stops:Record<string,{name:string;lat:number;lon:number}>;
  calendars:Record<string,{start:string;end:string;days:string}>;exceptions:Record<string,Record<string,number>>;
  patterns:Array<Array<[string,number,number,number,number,number?]>>;trips:Array<[string,string,string,number,number]>;diagnostics?:string[]};
 import type {Connection} from './journey-model';
 export type {Connection} from './journey-model';
 const carrier=(id:string)=>({id,name:id==='pks'?'PKS Rzeszów':id==='mpk'?'MPK Rzeszów':'Marcel',colorClass:''});
-export function serviceRuns(feed:TimetableFeed,id:string,date:string){
- const day=date.replaceAll('-',''),exception=feed.exceptions[day]?.[id];if(exception)return exception===1;
- const c=feed.calendars[id],weekday=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7;
- return Boolean(c&&typeof c.days==='string'&&c.start<=day&&c.end>=day&&c.days[weekday]==='1');
-}
+export {serviceRuns};
 export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,options:JourneyOptions,delayWindow=0):Connection[]{
  const provider=feed.provider,namespace=provider==='mpk'?'mpk_rzeszow':provider;
  const exact=new Map<string,Stop>();for(const stop of catalog)for(const id of String(stop.providerStopIds?.[namespace]||'').split(',').filter(Boolean)){
@@ -46,15 +44,19 @@ export function feedConnections(feed:TimetableFeed,catalog:Stop[],date:string,op
  const connections:Connection[]=[];
  for(const delta of [-1,0,1]){
   const day=new Date(date+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+delta);const serviceDate=day.toISOString().slice(0,10);
+  const active=new Map<string,boolean>();
   const clockCache=new Map<number,number>();
   const clock=(seconds:number)=>{if(!clockCache.has(seconds))clockCache.set(seconds,warsawTimeMs(serviceDate,`${Math.floor(seconds/3600)}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`));return clockCache.get(seconds)!;};
   for(const [id,line,service,start,patternId] of feed.trips){
-   if(!serviceRuns(feed,service,serviceDate))continue;const pattern=feed.patterns[patternId];if(!pattern)continue;
+   if(!active.has(service))active.set(service,serviceRuns(feed,service,serviceDate));
+   if(!active.get(service)||excludedPksTrip(feed,serviceDate,line,start,patternId,service,id)||lineSuspended(provider,line,serviceDate))continue;
+   const pattern=feed.patterns[patternId];if(!pattern)continue;
    if(clock(start+pattern.at(-1)![1])<earliest||clock(start+pattern[0][2])>latest)continue;
    for(let i=1;i<pattern.length;i++){
     const a=pattern[i-1],b=pattern[i],from=mapped.get(a[0]),to=mapped.get(b[0]),departure=clock(start+a[2]),arrival=clock(start+b[1]);
     if(!from||!to||!Number.isFinite(departure)||arrival<departure||departure<earliest||arrival>latest)continue;
-    connections.push({from,to,departure,arrival,course:`${provider}:${id}:${serviceDate}`,line,provider,pickup:a[3]!==1,dropoff:b[4]!==1,sourceFromStopId:a[0],sourceToStopId:b[0],fromSequence:a[5],toSequence:b[5]});
+    const sourceFrom=feed.stops[a[0]],sourceTo=feed.stops[b[0]];
+    connections.push({from,to,departure,arrival,course:`${provider}:${id}:${serviceDate}`,line,provider,pickup:a[3]!==1,dropoff:b[4]!==1,sourceFromStopId:a[0],sourceToStopId:b[0],sourceFromPoint:sourceFrom?[sourceFrom.lat,sourceFrom.lon]:undefined,sourceToPoint:sourceTo?[sourceTo.lat,sourceTo.lon]:undefined,fromSequence:a[5],toSequence:b[5]});
    }
   }
  }

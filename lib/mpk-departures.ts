@@ -13,6 +13,9 @@ export function mpkServicesOnDate(calendar: MpkCalendar, dateIso: string): strin
     if (exception.exception_type === '1') active.add(exception.service_id);
     if (exception.exception_type === '2') active.delete(exception.service_id);
   }
+  if (date === '20261224' && active.has('4') &&
+      calendar.calendar.some(c=>c.service_id==='1' && c.start_date==='20261223' && c.end_date==='20261231') &&
+      !calendar.exceptions.some(c=>c.date===date && c.service_id==='1')) active.delete('1');
   return [...active];
 }
 

@@ -18,10 +18,11 @@ export function StopTabIcon({ className = '' }: { className?: string }) {
   );
 }
 
-type HeaderProps={mapGlassPanel:string;mapGlassInput:string;themeColor:string;transparentUI:boolean;isDark:boolean;isManualRefreshing:boolean;showAlertDot:boolean;error?:string|null;isOffline:boolean;textSub:string;filterRoute:string;setFilterRoute:(value:string)=>void;handleManualRefresh:()=>void;closeMapPanelsForSearch:()=>void};
-export function MapHeader({mapGlassPanel,mapGlassInput,themeColor,transparentUI,isDark,isManualRefreshing,showAlertDot,error,isOffline,textSub,filterRoute,setFilterRoute,handleManualRefresh,closeMapPanelsForSearch}:HeaderProps){return (
+type HeaderProps={noPksPositions?:boolean;mapGlassPanel:string;mapGlassInput:string;themeColor:string;transparentUI:boolean;isDark:boolean;isManualRefreshing:boolean;showAlertDot:boolean;error?:string|null;isOffline:boolean;textSub:string;filterRoute:string;setFilterRoute:(value:string)=>void;handleManualRefresh:()=>void;closeMapPanelsForSearch:()=>void};
+export function MapHeader({noPksPositions,mapGlassPanel,mapGlassInput,themeColor,transparentUI,isDark,isManualRefreshing,showAlertDot,error,isOffline,textSub,filterRoute,setFilterRoute,handleManualRefresh,closeMapPanelsForSearch}:HeaderProps){return (
 <div data-map-search-panel className={`pks-map-search-panel ${mapGlassPanel} rounded-[1.4rem] border p-3 md:p-4 flex flex-col gap-3 pointer-events-auto w-full md:w-96 transition-all`}>
 
+                <canvas data-horyzont-glass="filter" aria-hidden="true" hidden width={1} height={1}/>
                 <CosmicFilterEffects/>
                 <LandscapeChrome variant="filter"/>
                 <div data-map-brand className="relative z-[1] flex items-center justify-between font-extrabold text-xl tracking-tight" style={{ color: themeColor }}>
@@ -38,7 +39,7 @@ export function MapHeader({mapGlassPanel,mapGlassInput,themeColor,transparentUI,
                         <RefreshCw className={`w-4 h-4 ${isManualRefreshing ? 'animate-spin' : ''}`} />
                      </button>
                      {showAlertDot ? (
-                        <span className="relative flex h-2.5 w-2.5" title={error || (isOffline ? 'Offline' : 'Błąd')}>
+                        <span className="relative flex h-2.5 w-2.5" title={error || (isOffline ? 'Offline' : noPksPositions ? 'Brak pozycji PKS' : 'Błąd')}>
                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75"></span>
                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
                         </span>
@@ -54,6 +55,7 @@ export function MapHeader({mapGlassPanel,mapGlassInput,themeColor,transparentUI,
                 <div className="relative z-[1] shrink-0">
                   <Search className={`absolute left-3 top-2.5 h-4 w-4 opacity-60 ${textSub}`} />
                   <input
+                    data-milk-search
                     type="text"
                     className={`w-full py-2 pl-10 pr-10 rounded-xl text-sm focus:outline-none focus:ring-2 transition-all font-medium placeholder-opacity-60 ${mapGlassInput}`}
                     style={{ '--tw-ring-color': themeColor + '80' } as CSSProperties}
@@ -69,7 +71,7 @@ export function MapHeader({mapGlassPanel,mapGlassInput,themeColor,transparentUI,
                      </button>
                   )}
                 </div>
-
+                {noPksPositions && <p role="status" className="relative z-[1] text-xs font-medium">PKS · Brak aktualnych pozycji GPS dla wybranych autobusów.</p>}
               </div>
 );}
 
@@ -77,7 +79,8 @@ type NavigationProps={preview?:boolean;order?:readonly NavItem[];activeTab:strin
 export function BottomNavigation({preview=false,order=NAV_ITEMS,activeTab,className,themeColor,isMapTabDisabled=false,isStopsTabDisabled=false,isJourneysTabDisabled=false,canOpenAdminEmbed=false,onMap,onStops,onAdmin,onOptions,onJourneys}:NavigationProps){
  const reducedMotion=useJourneyReducedMotion();
  const items={journeys:{label:'Połączenia',Icon:JourneyIcon,disabled:isJourneysTabDisabled,onClick:onJourneys},map:{label:'Mapa',Icon:MapIcon,disabled:isMapTabDisabled,onClick:onMap},stops:{label:'Przystanki',Icon:StopTabIcon,disabled:isStopsTabDisabled,onClick:onStops},admin:{label:'Admin',Icon:Shield,disabled:false,onClick:onAdmin},options:{label:'Opcje',Icon:Settings,disabled:false,onClick:onOptions}};
- return <div data-navigation-preview={preview||undefined} className={`relative isolate pointer-events-auto flex h-[calc(64px+env(safe-area-inset-bottom))] w-full items-center justify-around border-t pb-[env(safe-area-inset-bottom)] transition-colors ${className}`}>
+ return <div data-navigation-preview={preview||undefined} className={`relative isolate pointer-events-auto flex h-16 w-full items-center justify-around border-t transition-colors ${className}`}>
+  {!preview&&<canvas data-horyzont-glass="navigation" aria-hidden="true" hidden width={1} height={1}/>}
   <LandscapeChrome variant="navigation"/>
   <svg data-cosmic-nav-stars viewBox="0 0 393 64" preserveAspectRatio="none" aria-hidden="true">
    <g fill="#bfeaff"><path d="M25 5l1.2 3.8L30 10l-3.8 1.2L25 15l-1.2-3.8L20 10l3.8-1.2Z"/><circle cx="163" cy="8" r=".8"/></g>

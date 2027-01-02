@@ -1,3 +1,6 @@
+import {lineSuspended} from '../service-day';
+import {sharedInflight} from '../shared-inflight';
+import {withMpkGtfsStops,loadMpkGtfs,mpkGtfsStopSchedule} from '../mpk-gtfs-runtime';
 import mpkStopSnapshot from '../../public/data/mpk-stop-points.json';
 import {isMpkPassengerLine} from '../mpk-passenger-lines';
 
@@ -18,27 +21,27 @@ function validMpkStops(value: unknown): value is MpkRzeszowStop[] {
   return Array.isArray(value) && value.length > 0 && value.every(stop => stop &&
     (typeof stop.stop_id === 'string' || typeof stop.stop_id === 'number') && typeof stop.stop_name === 'string' && stop.stop_name.trim());
 }
-async function fetchMpkRzeszowStopsFromNetwork(options?: { signal?: AbortSignal }) {
-  const rows = await requestJson<unknown>(MPK_RZESZOW_STOPS_URL, {signal:options?.signal,headers:{Accept:'application/json'}});
+const fetchMpkRzeszowStopsFromNetwork=sharedInflight(async (signal)=>{
+  const rows = await requestJson<unknown>(MPK_RZESZOW_STOPS_URL, {signal,headers:{Accept:'application/json'}});
   if (!validMpkStops(rows)) throw new Error('Empty or invalid MPK stop catalog');
-  return rows;
-}
-function saveMpkStops(rows:MpkRzeszowStop[]) {
   writePersistentClientCache(MPK_STOPS_CACHE_KEY,rows);
+  return rows;
+});
+let mpkBackgroundRefresh:Promise<void>|undefined;
+function notifyMpkStopsUpdated() {
   if(typeof window!=='undefined')window.dispatchEvent(new Event(MPK_STOPS_UPDATED_EVENT));
 }
-export async function fetchMpkRzeszowStopsClient(options?: { signal?: AbortSignal; forceRefresh?: boolean }) {
+async function fetchMpkBaseStops(options?: { signal?: AbortSignal; forceRefresh?: boolean }) {
   const stored = readPersistentClientCache<MpkRzeszowStop[]>(MPK_STOPS_CACHE_KEY);
   const cached = stored && validMpkStops(stored.data) ? stored : null;
   const isFresh = cached && Date.now()-cached.savedAt < CLIENT_STOP_CACHE_TTL_MS;
   if(cached && !options?.forceRefresh) {
-    if(!isFresh)void fetchMpkRzeszowStopsFromNetwork().then(saveMpkStops).catch(()=>undefined);
+    if(!isFresh&&!mpkBackgroundRefresh)mpkBackgroundRefresh=fetchMpkRzeszowStopsFromNetwork().then(notifyMpkStopsUpdated).catch(()=>undefined).finally(()=>{mpkBackgroundRefresh=undefined;});
     return cached.data;
   }
   try {
-    const fresh = await fetchMpkRzeszowStopsFromNetwork(options);
+    const fresh = await fetchMpkRzeszowStopsFromNetwork(options?.signal);
     // The caller publishes this result; notify only background cache refreshes.
-    writePersistentClientCache(MPK_STOPS_CACHE_KEY,fresh);
     return fresh;
   } catch(error) {
     if(options?.signal?.aborted)throw error;
@@ -50,16 +53,28 @@ export async function fetchMpkRzeszowStopsClient(options?: { signal?: AbortSigna
   }
 }
 
+let observingGtfs=false;
+export async function fetchMpkRzeszowStopsClient(options?:{signal?:AbortSignal;forceRefresh?:boolean}){
+ if(typeof window!=='undefined'&&!observingGtfs){observingGtfs=true;window.addEventListener('pks-live:mpk-gtfs-updated',()=>{mpkServicesCache.clear();mpkCalendarPromise=undefined;});}
+ const stops=await fetchMpkBaseStops(options);
+ return typeof window==='undefined'?stops:withMpkGtfsStops(stops);
+}
+
 let mpkCalendarPromise: Promise<MpkCalendar> | undefined;
 
 const mpkServicesCache = new Map<string, Promise<string[]>>();
 
 async function mpkServiceIdsForDate(dateIso: string) {
-  if (mpkServicesCache.has(dateIso)) return mpkServicesCache.get(dateIso)!;
+  // A timetable prefetched for tomorrow must yield to today's live calendar at midnight.
+  const today = dateIso === warsawDateIso();
+  const key = (today ? 'live:' : 'calendar:') + dateIso;
+  if (mpkServicesCache.has(key)) return mpkServicesCache.get(key)!;
   const promise = (async () => {
-    if (dateIso === warsawDateIso()) {
+    if (today) {
       const live = await requestJson<{ service_ids?: Array<string | number>; date_used?: string }>('https://www.mpkrzeszow.pl/get_current_service.php').catch(() => null);
-      if (live?.date_used === dateIso.replace(/-/g, '') && live.service_ids?.length) return live.service_ids.map(String);
+      if (live && String(live.date_used ?? '').replaceAll('-', '') === dateIso.replaceAll('-', '') && Array.isArray(live.service_ids)) {
+        return [...new Set(live.service_ids.map(String))];
+      }
     }
     mpkCalendarPromise ??= withRequestDeadline(async (signal) => {
       const response = await fetch('/data/mpk-service-calendar.json', { signal });
@@ -69,11 +84,25 @@ async function mpkServiceIdsForDate(dateIso: string) {
       mpkCalendarPromise = undefined;
       throw error;
     });
-    const ids = mpkServicesOnDate(await mpkCalendarPromise, dateIso);
-    if (!ids.length) throw new Error(`Brak aktualnego kalendarza MPK dla ${dateIso}. Zaktualizuj kalendarz GTFS.`);
-    return ids;
-  })().catch((error) => { mpkServicesCache.delete(dateIso); throw error; });
-  mpkServicesCache.set(dateIso, promise);
+    const calendar = await mpkCalendarPromise;
+    const ids = mpkServicesOnDate(calendar, dateIso);
+    const date = dateIso.replaceAll('-', '');
+    if (ids.length ||
+        calendar.calendar.some(c=>c.start_date<=date && date<=c.end_date) ||
+        calendar.exceptions.some(c=>c.date===date)) return ids;
+    // Some deployments answer a dated request, others always return today.
+    // Accept only a response explicitly confirming the requested service date.
+    if (!today) {
+      const remote = await requestJson<{service_ids?:Array<string|number>;date_used?:string}>(
+        'https://www.mpkrzeszow.pl/get_current_service.php?date=' + encodeURIComponent(dateIso)
+      ).catch(()=>null);
+      if (remote && String(remote.date_used ?? '').replaceAll('-', '') === date && Array.isArray(remote.service_ids)) {
+        return [...new Set(remote.service_ids.map(String))];
+      }
+    }
+    throw new Error(`Brak aktualnego kalendarza MPK dla ${dateIso}. Zaktualizuj kalendarz GTFS.`);
+  })().catch((error) => { mpkServicesCache.delete(key); throw error; });
+  mpkServicesCache.set(key, promise);
   if (mpkServicesCache.size > 14) mpkServicesCache.delete(mpkServicesCache.keys().next().value!);
   return promise;
 }
@@ -115,7 +144,14 @@ export async function fetchMpkRzeszowDeparturesClient(
     ? requestJson<unknown>(`https://www.mpkrzeszow.pl/przystanki/departures.php?${new URLSearchParams({ stopId, hide_last_stop: '1' })}`, { signal: options?.signal }).then(payload => mpkBoardEntries(payload))
     : Promise.resolve([]);
   const schedulePromise = (async () => {
+    if(typeof window!=='undefined'){
+      const feed=await loadMpkGtfs(dateIso);
+      options?.signal?.throwIfAborted();
+      const rows=feed?mpkGtfsStopSchedule(feed,stopId,dateIso):undefined;
+      if(rows!==undefined)return rows;
+    }
     const serviceIds = await mpkServiceIdsForDate(dateIso);
+    if (!serviceIds.length) return [];
     const data = await requestJson<{ schedule?: Record<string, MpkRzeszowScheduleEntry[]> }>(
       `${MPK_RZESZOW_STOP_SCHEDULE_URL}?${new URLSearchParams({ stop_id: String(stopId), service_id: serviceIds.join(',') })}`,
       { signal: options?.signal, headers: { Accept: 'application/json' } },
@@ -149,6 +185,7 @@ export async function fetchMpkRzeszowDeparturesClient(
       realtimeUnavailable = true;
     }
   }
+  values = values.filter(entry => !lineSuspended('mpk', String(entry.line), dateIso));
   const result = values as MpkRzeszowScheduleEntry[] & { warning?: string };
   if(schedule.status==='rejected' || board.status==='rejected') result.warning = 'MPK: nie wszystkie dane są dostępne; pokazano dostępny rozkład.';
   if(realtimeUnavailable && schedule.status === 'rejected' && board.status === 'rejected') throw schedule.reason;

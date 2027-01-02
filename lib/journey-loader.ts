@@ -1,3 +1,5 @@
+import {marcelCourseRuns} from './providers/marcel-service';
+import {checkSpecialPksJourneys} from './providers/pks-journey-check';
 import {isJourneyCoordinate} from './journey-places';
 import {resolveJourneyAccess} from './journey-access-walk';
 import {journeyWalkingRoute} from './journey-walking';
@@ -60,7 +62,9 @@ async function marcelConnections(from:Stop,to:Stop,catalog:Stop[],date:string,o:
    signal.throwIfAborted();const course=queue.shift();
    if(!course){if(!producers)return;await new Promise<void>(resolve=>waiters.add(resolve));continue;}
    try{
-    const raw=await fetchMarcelPublicCourseStopsClient(course.idKu);signal.throwIfAborted();const points=pointsFor(String(course.idKu),raw);
+    const raw=await fetchMarcelPublicCourseStopsClient(course.idKu,date);signal.throwIfAborted();
+    if(!marcelCourseRuns(course,date,raw))continue;
+    const points=pointsFor(String(course.idKu),raw);
     const sourceRoute=points.every(p=>p.routePoint)?points.map(p=>p.routePoint!):undefined;
     for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(Number.isFinite(a.time)&&b.time>=a.time)result.push({from:a.stop,to:b.stop,departure:a.time,arrival:b.time,course:'marcel:'+course.idKu+':'+date,line:'M',provider:'marcel',sourceRoute,sourceFromPoint:a.routePoint,sourceToPoint:b.routePoint,sourceFromStopId:a.sourceId,sourceToStopId:b.sourceId,fromSequence:a.sequence,toSequence:b.sequence});}
    }catch{signal.throwIfAborted();failed=true;}
@@ -90,6 +94,11 @@ export async function searchConnections(from:Stop,to:Stop,catalog:Stop[],date:st
   catch{if(!signal.aborted)warnings.push('Dane o opóźnieniach są niedostępne. Pokazujemy godziny rozkładowe.');}
  })();
  const finish=async(result:JourneySearchResult)=>{
+ if(options.providers.includes('pks')){
+  const checked=await checkSpecialPksJourneys(result.journeys,signal);
+  result.journeys=checked.journeys;
+  if(checked.uncertain)result.warnings.push('PKS: nie udało się potwierdzić wszystkich kursów w rozkładzie specjalnym. Sprawdź odjazd na tablicy przewoźnika.');
+ }
  if(isJourneyCoordinate(from)){const access=await resolveJourneyAccess(result.journeys,options,signal);result.journeys=access.journeys;if(access.failed)result.warnings.push('Nie udało się wyznaczyć dojścia od Twojej lokalizacji. Otwórz mapę podróży, aby ponowić wczytywanie.');}
  const estimatedWalking=result.journeys.some(j=>j.legs.every(l=>l.walking!==undefined));
  const foot=await (coordinateJourney?walking:estimatedWalking?journeyWalkingRoute(from,to).catch(()=>null):Promise.resolve(null));signal.throwIfAborted();
